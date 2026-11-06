@@ -20,11 +20,14 @@
     ],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "shortDescription": "Gerador de relatórios da Farmácia Popular",
     "longDescription": "Aplicativo desktop para leitura de planilhas e geração de acompanhamento da Farmácia Popular.",
     "category": "Business"

@@ -35,6 +35,6 @@ Envie esta pasta para um repositório GitHub. O workflow `.github/workflows/buil
 ## Observações
 - O app usa WebView2 do Windows; não embute um navegador completo.
 - A planilha Excel é processada localmente pelo HTML no computador. Não há servidor ou envio automático dos arquivos.
-- O documento DOCX é gerado localmente e baixado pela própria interface.
+- O documento DOCX é gerado localmente. No aplicativo Windows, o botão **Salvar planilha (.docx)** abre a caixa de diálogo nativa para escolher nome e pasta; no navegador comum, mantém o download padrão.
 - A preferência da filial continua salva no armazenamento local do WebView.
 - O projeto está preparado para gerar o instalador; este ambiente não produz um instalador Windows executável. Use o build local ou o GitHub Actions acima.

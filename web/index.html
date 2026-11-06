@@ -403,7 +403,7 @@
           </details>
         </div>
         <div class="msg" id="msgColab"></div>
-        <button class="primary" id="gen" disabled>Baixar planilha (.docx)</button>
+        <button class="primary" id="gen" disabled>Salvar planilha (.docx)</button>
         <p class="gf">Uma linha por transação, na ordem do relatório.</p>
       </section>
 
@@ -913,15 +913,33 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     var iso = $('dt').value || todayISO();
     var btn = $('gen'); btn.disabled = true; var old = btn.textContent; btn.textContent = 'Gerando…';
     var filial = $('selFilial').value;
-    C.generate(JSZip, TEMPLATE_B64, state.result.patients, { filial: filial, date: iso }, 'blob').then(function (blob) {
-      var p = iso.split('-');
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'PLANILHA DE ACOMPANHAMENTO DE FARMACIA POPULAR ' + filial + ' ' + p[2] + '-' + p[1] + '-' + p[0] + '.docx';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    var p = iso.split('-');
+    var filename = 'PLANILHA DE ACOMPANHAMENTO DE FARMACIA POPULAR ' + filial + ' ' + p[2] + '-' + p[1] + '-' + p[0] + '.docx';
+
+    C.generate(JSZip, TEMPLATE_B64, state.result.patients, { filial: filial, date: iso }, 'blob').then(async function (blob) {
+      // No aplicativo Tauri, abre a caixa de diálogo nativa do Windows e grava
+      // o DOCX no caminho escolhido. No navegador comum, mantém o download.
+      var tauri = window.__TAURI__;
+      if (tauri && tauri.dialog && tauri.core && typeof tauri.dialog.save === 'function' && typeof tauri.core.invoke === 'function') {
+        var path = await tauri.dialog.save({
+          title: 'Salvar planilha do Farmácia Popular',
+          defaultPath: filename,
+          filters: [{ name: 'Documento Word', extensions: ['docx'] }]
+        });
+        if (!path) return; // usuário cancelou a caixa de diálogo
+        var bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+        await tauri.core.invoke('save_docx', { path: path, contents: bytes });
+        toast('Planilha salva com sucesso');
+      } else {
+        var a = document.createElement('a');
+        var url = URL.createObjectURL(blob);
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      }
     }).catch(function (e) {
-      showMsg($('msgColab'), 'err', 'Erro ao gerar o arquivo: ' + e.message);
+      showMsg($('msgColab'), 'err', 'Erro ao salvar o arquivo: ' + (e && e.message ? e.message : String(e)));
     }).then(function () { btn.textContent = old; btn.disabled = !state.result.patients.length; });
   }
 
