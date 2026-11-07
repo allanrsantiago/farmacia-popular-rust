@@ -1,5 +1,0 @@
-# Compilação e arquivos gerados
-src-tauri/target/
-src-tauri/gen/
-release-files/
-node_modules/
