@@ -9,13 +9,16 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Gerador de Relatório - Farmácia Popular",
         "width": 1180,
         "height": 820,
         "minWidth": 820,
         "minHeight": 620,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "visible": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -28,8 +31,31 @@
     "targets": [
       "nsis"
     ],
+    "icon": [
+      "icons/icon.ico"
+    ],
     "shortDescription": "Gerador de relatórios da Farmácia Popular",
     "longDescription": "Aplicativo desktop para leitura de planilhas e geração de acompanhamento da Farmácia Popular.",
-    "category": "Business"
+    "category": "Business",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "PortugueseBR"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "COLE_AQUI_A_CHAVE_PUBLICA",
+      "endpoints": [
+        "https://github.com/USUARIO/REPOSITORIO/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
   }
 }

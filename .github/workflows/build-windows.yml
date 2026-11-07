@@ -1,9 +1,11 @@
-name: Build instalador Windows
+name: Build de teste (Windows)
+
+# Compilação manual só para testar o instalador, sem publicar release e sem atualização
+# automática. Para lançar uma versão de verdade, use a tag (veja release.yml).
+# Actions → "Build de teste (Windows)" → Run workflow.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, master]
 
 jobs:
   build:
@@ -15,12 +17,15 @@ jobs:
       - name: Instalar Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Instalar Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+      - name: Cache das dependências do Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
 
       - name: Compilar instalador NSIS
+        shell: bash
         working-directory: src-tauri
-        run: cargo tauri build
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
 
       - name: Publicar instalador como artefato
         uses: actions/upload-artifact@v4
