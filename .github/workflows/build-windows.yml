@@ -1,0 +1,35 @@
+name: Build de teste (Windows)
+
+# Compilação manual só para testar o instalador, sem publicar release e sem atualização
+# automática. Para lançar uma versão de verdade, use a tag (veja release.yml).
+# Actions → "Build de teste (Windows)" → Run workflow.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache das dependências do Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Compilar instalador NSIS
+        shell: bash
+        working-directory: src-tauri
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Publicar instalador como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows-farmacia-popular
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
