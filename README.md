@@ -31,6 +31,12 @@ Onde fica cada parte:
 - `web-app/`: o que só o app tem na tela (cartão "Impressão", janela de escolher o relatório, senha da filial, rede, versão);
 - `web/index.html`: **gerado** a partir do FP da Central (veja abaixo).
 
+### Versão web
+
+O mesmo robô (`src-tauri/robo`) é compilado para WebAssembly (`src-tauri/robo-web`, workflow **Robô para a web**,
+saída em `web-robo/`) e usado pelo FP da Central (apps.allansantiago.com/fp), que gera o mesmo PDF e o mesmo Excel
+no navegador. Veja o README do repositório `fp`.
+
 ### Trazer as novidades do FP da Central
 
 O FP é o mesmo da Central de apps (repositório `apps`). Para trazer a versão mais nova, com o repositório `apps`

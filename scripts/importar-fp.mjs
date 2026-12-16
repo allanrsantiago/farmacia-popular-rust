@@ -106,19 +106,8 @@ trocar(
   'pendentes: envio'
 );
 
-// ---------- leitura do relatório: guarda o que o robô precisa ----------
-trocar("    $('fname').textContent = file.name;\n", "    $('fname').textContent = file.name;\n    state.origem = null; // escolhido à mão (fora da pasta FP)\n", 'nome do arquivo');
-trocar("var wb = XLSX.read(new Uint8Array(dados), { type: 'array' });", "var wb = XLSX.read(new Uint8Array(dados), { type: 'array', cellNF: true });", 'XLSX.read');
-trocar('if (lay.found) best = { rows: rows, layout: lay };', 'if (lay.found) best = { rows: rows, layout: lay, aba: i };', 'aba encontrada');
-trocar('else if (i === 0) best = { rows: rows, layout: lay, weak: true };', 'else if (i === 0) best = { rows: rows, layout: lay, weak: true, aba: 0 };', 'aba fraca');
-trocar('if (l2.found) { best = { rows: r2, layout: l2 }; break; }', 'if (l2.found) { best = { rows: r2, layout: l2, aba: j }; break; }', 'outra aba');
-trocar(
-  'state.rows = best.rows; state.layout = best.layout; state.done = {};',
-  'state.rows = best.rows; state.layout = best.layout; state.done = {};\n        state.original = dados; state.wb = wb; state.aba = best.aba || 0; state.pendTentou = false;',
-  'guardar planilha'
-);
-trocar('        recompute();\n        retomarFeitos();\n', '        recompute();\n        retomarFeitos();\n        if (window.FPRobo) FPRobo.relatorioLido();\n', 'avisar o robô');
-trocar('    renderTable();\n    renderPreview();\n  }\n', '    renderTable();\n    renderPreview();\n    if (window.FPRobo) FPRobo.agendar();\n  }\n', 'recalcular');
+// (o FP da Central já guarda o relatório original, a planilha lida e a aba, avisa o robô e
+// expõe window.FPApp; a impressão web dele se desliga sozinha no app.)
 
 // ---------- "Salvar planilha (.docx)" com a caixa de diálogo do Windows ----------
 trocar(
@@ -144,41 +133,12 @@ trocar('>Baixar planilha (.docx)</button>', '>Salvar planilha (.docx)</button>',
 // rede e leitura da grade: entram por último, para nenhuma troca acima mexer nelas
 trocar(
   '</script>\n<script>\n(function () {\n  \'use strict\';',
-  '</script>\n<script>\n' + extras('rede.js') + '</script>\n<script>\n' + extras('grade.js') + '</script>\n<script>\n(function () {\n  \'use strict\';',
+  '</script>\n<script>\n' + extras('rede.js') + '</script>\n<script>\n(function () {\n  \'use strict\';',
   'início do código principal'
 );
 
-// ---------- o robô enxerga o que precisa do código principal ----------
-trocar(
-  `    d.addEventListener('dragenter', adiantarXLSX, { once: true });
-  });
-})();
-</script>`,
-  `    d.addEventListener('dragenter', adiantarXLSX, { once: true });
-  });
-
-  // para o robô do app (script abaixo)
-  window.FPApp = {
-    state: state, C: C, lib: lib, modelo: modelo, showMsg: showMsg, toast: toast, todayISO: todayISO,
-    abrir: function (buf, nome, origem) {
-      showMsg($('msg'), '', '');
-      $('fname').textContent = nome;
-      state.origem = origem || null;
-      return lib('xlsx', 'XLSX').then(function (XLSX) { lerPlanilha(XLSX, buf); },
-        function (e) { showMsg($('msg'), 'err', 'Erro ao ler a planilha: ' + e.message); });
-    },
-    limpar: function () {
-      state.rows = []; state.result = null; state.original = null; state.wb = null; state.origem = null; state.done = {};
-      $('app').classList.add('hidden'); $('drop').classList.remove('compact'); $('fname').textContent = ''; $('file').value = '';
-      showMsg($('msg'), '', '');
-    }
-  };
-})();
-</script>
-<script>
-` + extras('robo.js') + `</script>`,
-  'fim do código principal'
-);
+// ---------- robô do app (parte nativa), depois do código principal ----------
+antesDe('<script type="text/plain" id="lib-xlsx"', '<script>\n' + extras('robo.js') + '</script>\n', 'bibliotecas do fim da página');
 
 writeFileSync(join(raiz, 'web', 'index.html'), html);
 mkdirSync(join(raiz, 'web', 'libs'), { recursive: true });
