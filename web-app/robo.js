@@ -1,5 +1,6 @@
-/* Robô da pasta FP (só no app do Windows).
-   1. Vigia Documentos\FP: o relatório baixado abre sozinho.
+/* Robô do app do Windows.
+   1. "Escolher arquivo" abre a janela do Windows (começa na pasta Documentos\FP) para
+      escolher o relatório do Big à mão. Arrastar o arquivo para a janela também funciona.
    2. Gera, sem clique: o Word do acompanhamento, o Excel sem as colunas S, T e U (folha
       deitada, todas as colunas numa folha de largura) e um PDF com tudo para imprimir.
       Mudou a filial, a data ou as colunas? Gera de novo.
@@ -11,47 +12,34 @@
   var $ = function (id) { return document.getElementById(id); };
   if (!A || !T || typeof T.invoke !== 'function') return; // navegador: fica como na Central
 
-  ['pasta', 'robo'].forEach(function (id) { $(id).classList.remove('hidden'); });
+  $('robo').classList.remove('hidden');
 
   var info = { pasta: '', documentos: '' };
-  var atual = null;      // relatório da pasta FP que está aberto
-  var pendente = null;   // relatório novo esperando o "Abrir"
   var gerado = null;     // resultado da última geração
   var envio = Promise.resolve(), fila = Promise.resolve(), vez = 0, timer = null;
 
-  // ---------- pasta FP ----------
-  function mesmo(a, b) { return !!(a && b && a.caminho === b.caminho && a.modificado === b.modificado); }
+  // ---------- escolher o relatório (janela do Windows) ----------
+  T.invoke('fp_pasta').then(function (i) { info = i; }, function () {});
 
-  function abrirDaPasta(arq) {
-    atual = arq; pendente = null; $('novo').classList.add('hidden');
-    T.invoke('fp_ler', { caminho: arq.caminho }).then(function (buf) {
-      return A.abrir(buf, arq.nome, arq).then(function () { A.toast('Relatório aberto da pasta FP'); });
-    }, function (e) { atual = null; A.showMsg($('msg'), 'err', String(e)); });
+  function escolher() {
+    var dlg = TA.dialog;
+    if (!dlg || !dlg.open) return false;
+    dlg.open({
+      title: 'Escolha o relatório do Big', multiple: false, directory: false,
+      defaultPath: info.pasta || info.documentos || undefined,
+      filters: [{ name: 'Planilha do Excel', extensions: ['xls', 'xlsx', 'xlsm', 'csv'] }]
+    }).then(function (caminho) {
+      if (!caminho) return; // cancelou
+      if (Array.isArray(caminho)) caminho = caminho[0];
+      var nome = String(caminho).split(/[\\/]/).pop();
+      return T.invoke('fp_ler', { caminho: caminho }).then(function (buf) {
+        return A.abrir(buf, nome, { caminho: caminho, nome: nome });
+      });
+    }).catch(function (e) { A.showMsg($('msg'), 'err', String(e)); });
+    return true;
   }
-
-  function chegou(arq) {
-    if (!arq || mesmo(arq, atual)) return;
-    var ocupado = !!A.state.result;
-    // nada aberto, ou o mesmo arquivo baixado de novo: abre direto
-    if (!ocupado || (atual && atual.caminho === arq.caminho)) { abrirDaPasta(arq); return; }
-    avisarNovo(arq);
-  }
-
-  function avisarNovo(arq) {
-    pendente = arq;
-    $('novoTx').textContent = (A.state.result ? 'Chegou outro relatório na pasta FP: ' : 'Relatório na pasta FP: ') + arq.nome;
-    $('novo').classList.remove('hidden');
-  }
-
-  T.invoke('fp_pasta').then(function (i) {
-    info = i;
-    $('pastaTx').textContent = 'Vigiando ' + i.pasta;
-    $('pastaTx').title = 'Relatório que cair nesta pasta abre sozinho';
-    if (i.relatorio) chegou(i.relatorio);
-  }, function (e) { $('pastaTx').textContent = String(e); });
-  if (TA.event && TA.event.listen) TA.event.listen('fp:relatorio', function (e) { chegou(e.payload); });
-  $('novoAbrir').addEventListener('click', function () { if (pendente) abrirDaPasta(pendente); });
-  $('pastaAbrir').addEventListener('click', function () { T.invoke('fp_abrir_pasta').catch(function (e) { A.toast(String(e)); }); });
+  // o clique em "Escolher arquivo"/"Trocar" abre a janela do Windows no lugar da do navegador
+  $('file').addEventListener('click', function (e) { if (escolher()) e.preventDefault(); });
 
   // ---------- estado do cartão "Impressão" ----------
   function estado(qual, texto) {
@@ -60,7 +48,7 @@
     $('roboImprimir').disabled = !pronto;
     $('roboFinalizar').disabled = !pronto;
     if (qual !== 'erro' && qual !== 'pronto') A.showMsg($('msgRobo'), '', '');
-    if (qual === 'espera') { tit.textContent = 'Aguardando o relatório'; sub.textContent = 'Baixe o relatório do Big na pasta Documentos\\FP'; }
+    if (qual === 'espera') { tit.textContent = 'Aguardando o relatório'; sub.textContent = 'Escolha o relatório do Big'; }
     else if (qual === 'gerando') { tit.textContent = 'Preparando para imprimir…'; sub.textContent = 'Word, Excel sem S, T e U e o PDF com tudo'; }
     else if (qual === 'pronto') {
       var p = gerado.paginas, total = p.acompanhamento + p.relatorio;
@@ -136,9 +124,8 @@
         if (!destino) return; // cancelou: nada muda
         if (Array.isArray(destino)) destino = destino[0];
         var b = $('roboFinalizar'); b.disabled = true; b.textContent = 'Salvando…';
-        var daPasta = !!(A.state.origem && A.state.origem.caminho);
         return T.invoke('fp_finalizar', { destino: destino }).then(function (r) {
-          vez++; clearTimeout(timer); gerado = null; atual = null;
+          vez++; clearTimeout(timer); gerado = null;
           A.limpar();
           estado('espera');
           var box = $('msg'); // o cartão "Impressão" some junto com o relatório: o aviso fica no topo
@@ -146,14 +133,12 @@
           var t = document.createElement('b'); t.textContent = 'Sessão finalizada. '; box.appendChild(t);
           box.appendChild(document.createTextNode(
             r.apagado ? 'O relatório "' + r.apagado + '" foi para a Lixeira.'
-              : daPasta ? '' : 'O relatório foi escolhido fora da pasta FP, então não apaguei nada.'));
+              : 'O relatório não estava na pasta FP, então não apaguei nada.'));
           var ul = document.createElement('ul');
           r.salvos.forEach(function (c) { var li = document.createElement('li'); li.textContent = c; ul.appendChild(li); });
           box.appendChild(ul);
           if (r.aviso) { var w = document.createElement('p'); w.className = 'aviso'; w.textContent = r.aviso; box.appendChild(w); }
           A.toast('Arquivos salvos');
-          // já tem outro relatório na pasta? mostra o aviso com o "Abrir" (o resumo acima continua visível)
-          if (!pendente) T.invoke('fp_pasta').then(function (i) { if (i.relatorio) avisarNovo(i.relatorio); }).catch(function () {});
         }).catch(function (e) {
           // nada foi apagado: a sessão continua e dá para tentar de novo
           if (gerado) { estado('pronto'); A.showMsg($('msgRobo'), 'err', String(e)); } else estado('erro', String(e));

@@ -1,11 +1,10 @@
 //! Robô da pasta FP.
 //!
-//! * Vigia a pasta **Documentos\FP**: quando um relatório (.xlsx) cai lá, avisa a página,
-//!   que abre o relatório sozinha.
+//! * Lê o relatório escolhido na janela do Windows (que abre na pasta **Documentos\FP**).
 //! * Guarda a "sessão": o relatório original, o .docx do acompanhamento, o .xlsx sem as
 //!   colunas S, T e U (pronto para imprimir) e o PDF com tudo para imprimir.
-//! * **Finalizar sessão**: salva os três arquivos na pasta escolhida e manda o relatório
-//!   baixado da pasta FP para a Lixeira.
+//! * **Finalizar sessão**: salva os três arquivos na pasta escolhida e, se o relatório
+//!   estiver na pasta FP, manda ele para a Lixeira.
 //! * Rede da Central de apps (apps.allansantiago.com): tabela de códigos de barras da
 //!   Anvisa (com cópia no computador para funcionar sem internet) e os códigos escolhidos,
 //!   que valem para todas as filiais.
@@ -19,13 +18,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{
     ipc::{InvokeBody, Request, Response},
-    AppHandle, Emitter, Manager, State,
+    AppHandle, Manager, State,
 };
 
-/// Tipos de relatório que o robô pega na pasta FP.
+/// Tipos de relatório que o app abre.
 const EXTENSOES: [&str; 4] = ["xlsx", "xlsm", "xls", "csv"];
-/// De quanto em quanto tempo a pasta FP é conferida.
-const INTERVALO: Duration = Duration::from_millis(1200);
 /// Tamanho máximo aceito (relatório, .docx).
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 /// Endereço da Central de apps (tabela da Anvisa e códigos escolhidos).
@@ -49,85 +46,32 @@ fn dentro_da_pasta(pasta: &Path, arquivo: &Path) -> bool {
     }
 }
 
-/// Um relatório encontrado na pasta FP.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Arquivo {
-    caminho: String,
-    nome: String,
-    tamanho: u64,
-    modificado: u64,
-}
-
-fn relatorio_mais_novo(pasta: &Path) -> Option<Arquivo> {
-    let mut melhor: Option<Arquivo> = None;
-    for item in std::fs::read_dir(pasta).ok()?.flatten() {
-        let caminho = item.path();
-        let nome = item.file_name().to_string_lossy().to_string();
-        // "~$arquivo.xlsx" é o arquivo temporário do Excel aberto; ".crdownload" etc. não passam no filtro
-        if nome.starts_with("~$") || nome.starts_with('.') {
-            continue;
-        }
-        let ext = caminho.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !EXTENSOES.contains(&ext.as_str()) {
-            continue;
-        }
-        let Ok(meta) = item.metadata() else { continue };
-        if !meta.is_file() || meta.len() == 0 {
-            continue;
-        }
-        let modificado = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
-        if melhor.as_ref().is_none_or(|m| modificado > m.modificado) {
-            melhor = Some(Arquivo { caminho: caminho.to_string_lossy().to_string(), nome, tamanho: meta.len(), modificado });
-        }
-    }
-    melhor
-}
-
-/// Fica de olho na pasta FP e avisa a página (`fp:relatorio`) quando aparece um relatório
-/// novo ou ele muda. Só avisa quando o arquivo para de crescer (download terminado).
-pub fn vigiar(app: AppHandle) {
-    std::thread::spawn(move || {
-        let mut visto: Option<Arquivo> = None; // última leitura
-        let mut avisado: Option<Arquivo> = None; // último aviso enviado
-        loop {
-            std::thread::sleep(INTERVALO);
-            let Ok(pasta) = pasta_fp(&app) else { continue };
-            let agora = relatorio_mais_novo(&pasta);
-            let estavel = agora.is_some() && agora == visto;
-            if estavel && agora != avisado {
-                let _ = app.emit("fp:relatorio", agora.clone());
-                avisado = agora.clone();
-            }
-            if agora.is_none() {
-                avisado = None;
-            }
-            visto = agora;
-        }
-    });
-}
-
 #[derive(Serialize)]
 pub struct InfoPasta {
     pasta: String,
     documentos: String,
-    relatorio: Option<Arquivo>,
 }
 
-/// Caminho da pasta FP (criada se não existir), da pasta Documentos e o relatório mais novo.
+/// Caminho da pasta FP (criada se não existir; é onde a janela de escolher o relatório
+/// abre) e da pasta Documentos.
 #[tauri::command]
 pub fn fp_pasta(app: AppHandle) -> Result<InfoPasta, String> {
     let pasta = pasta_fp(&app)?;
     let documentos = app.path().document_dir().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-    Ok(InfoPasta { relatorio: relatorio_mais_novo(&pasta), pasta: pasta.to_string_lossy().to_string(), documentos })
+    Ok(InfoPasta { pasta: pasta.to_string_lossy().to_string(), documentos })
 }
 
-/// Bytes de um relatório da pasta FP (só dessa pasta).
+fn e_relatorio(caminho: &Path) -> bool {
+    let ext = caminho.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    EXTENSOES.contains(&ext.as_str())
+}
+
+/// Bytes do relatório escolhido na janela do Windows (só planilhas).
 #[tauri::command]
-pub async fn fp_ler(app: AppHandle, caminho: String) -> Result<Response, String> {
-    let pasta = pasta_fp(&app)?;
+pub async fn fp_ler(caminho: String) -> Result<Response, String> {
     let arquivo = PathBuf::from(&caminho);
-    if !dentro_da_pasta(&pasta, &arquivo) {
-        return Err("Só leio relatórios da pasta Documentos\\FP.".into());
+    if !e_relatorio(&arquivo) {
+        return Err("Escolha uma planilha do Excel (.xls ou .xlsx).".into());
     }
     let dados = tauri::async_runtime::spawn_blocking(move || std::fs::read(&arquivo))
         .await
@@ -474,13 +418,9 @@ mod testes {
     }
 
     #[test]
-    fn acha_o_relatorio_mais_novo_e_ignora_temporarios() {
-        let dir = std::env::temp_dir().join(format!("fp-pasta-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("~$aberto.xlsx"), b"x").unwrap();
-        std::fs::write(dir.join("download.crdownload"), b"x").unwrap();
-        std::fs::write(dir.join("relatorio.xlsx"), b"x").unwrap();
-        assert_eq!(relatorio_mais_novo(&dir).map(|a| a.nome), Some("relatorio.xlsx".into()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn so_abre_planilhas() {
+        assert!(e_relatorio(Path::new("C:/FP/pop f07.xls")));
+        assert!(e_relatorio(Path::new("relatorio.XLSX")));
+        assert!(!e_relatorio(Path::new("C:/Windows/system32/config/SAM")));
     }
 }

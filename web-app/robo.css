@@ -1,12 +1,4 @@
-  /* ---------- app do Windows: pasta FP e impressão ---------- */
-  .pasta { display: flex; align-items: center; gap: 10px; margin: 10px 4px 0; color: var(--label2); font-size: 13px; line-height: 18px; }
-  .pasta .rl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pasta .txt { flex: none; font-size: 13px; }
-  .pt-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(52,199,89,.5); animation: vigia 2.4s ease-out infinite; }
-  @keyframes vigia { 0% { box-shadow: 0 0 0 0 rgba(52,199,89,.45); } 70%, 100% { box-shadow: 0 0 0 7px rgba(52,199,89,0); } }
-  .novo { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: rgba(0,122,255,.12); color: var(--label); font-size: 15px; line-height: 20px; }
-  .novo span { flex: 1; min-width: 0; }
-  .novo button { flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--tint); color: #fff; font-weight: 600; cursor: pointer; }
+  /* ---------- app do Windows: impressão ---------- */
   .robo { order: 3; }
   .robo .row { min-height: 60px; }
   .robo .rl b { display: block; font-weight: 600; }

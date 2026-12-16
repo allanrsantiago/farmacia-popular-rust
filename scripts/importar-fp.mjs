@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Traz a versão mais nova do Farmácia Popular da Central de apps (repositório "apps",
 // arquivo public/fp/index.html) para o app do Windows, com o que só o app tem:
-//   - robô da pasta Documentos\FP (abre o relatório sozinho, gera o PDF para imprimir,
+//   - robô (escolher o relatório pela janela do Windows, gerar o PDF para imprimir,
 //     "Finalizar sessão");
 //   - rede pela parte nativa (tabela da Anvisa com cópia no computador, códigos escolhidos
 //     e o acesso da filial), já que o app não está no endereço da Central;
@@ -34,16 +34,6 @@ const depoisDe = (alvo, novo, rotulo) => trocar(alvo, (a) => a + novo, rotulo);
 
 // ---------- visual do robô ----------
 antesDe('  .hidden { display: none !important; }', extras('robo.css'), 'CSS .hidden');
-
-// ---------- textos de abertura ----------
-trocar(
-  'Escolha o arquivo .xlsx do relatório ou arraste-o para cá. A página soma os produtos e monta a planilha de acompanhamento.',
-  'Baixe o relatório do Big na pasta FP, dentro de Documentos, e ele abre sozinho. Ou escolha o arquivo .xlsx, ou arraste-o para cá.',
-  'texto da abertura'
-);
-
-// ---------- barra da pasta FP + aviso de relatório novo ----------
-depoisDe('  <div class="msg" id="msg"></div>\n', extras('pasta.html'), 'mensagem do arquivo');
 
 // ---------- cartão "Impressão" (acima da planilha de acompanhamento) ----------
 antesDe('      <section class="gen">', extras('robo.html'), 'seção gen');
@@ -167,7 +157,7 @@ trocar(
   `    d.addEventListener('dragenter', adiantarXLSX, { once: true });
   });
 
-  // para o robô da pasta FP (script abaixo)
+  // para o robô do app (script abaixo)
   window.FPApp = {
     state: state, C: C, lib: lib, modelo: modelo, showMsg: showMsg, toast: toast, todayISO: todayISO,
     abrir: function (buf, nome, origem) {

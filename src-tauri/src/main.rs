@@ -113,8 +113,6 @@ fn main() {
             sessao::fp_api,
         ])
         .setup(|app| {
-            // robô: vigia a pasta Documentos\FP
-            sessao::vigiar(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 // Cor de fundo nativa igual à do tema do Windows (mesma do app):
                 // sem "flash" branco ao abrir ou ao redimensionar a janela.

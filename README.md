@@ -3,13 +3,13 @@
 Aplicativo desktop para Windows feito em Rust + Tauri, usando o HTML como interface.
 A lógica do relatório e o visual foram preservados; o Tauri abre a aplicação em uma janela nativa (WebView2).
 
-## Robô da pasta FP
+## Robô de impressão
 
-O app vigia a pasta **Documentos\FP** (criada sozinha na primeira abertura):
-
-1. **Baixe o relatório do Big nessa pasta.** Ele abre sozinho no app (o mesmo FP da Central de apps:
-   transferência entre filiais, cópia pela descrição, "até o C/" ou pelo **código de barras** da tabela da Anvisa,
-   códigos escolhidos valendo para todas as filiais, "Copiar próximo" com a barra de espaço e marcações salvas).
+1. **Escolha o relatório do Big** em "Escolher arquivo": abre a janela do Windows, já na pasta **Documentos\FP**
+   (criada sozinha na primeira abertura). Arrastar o arquivo para a janela também funciona. O app é o mesmo FP da
+   Central de apps: transferência entre filiais, cópia pela descrição, "até o C/" ou pelo **código de barras** da
+   tabela da Anvisa, códigos escolhidos valendo para todas as filiais, "Copiar próximo" com a barra de espaço e
+   marcações salvas. Relatório em .xls (como o Big exporta) ou .xlsx.
 2. **Sem nenhum clique**, o app prepara:
    - a **planilha de acompanhamento** (Word, no modelo de sempre);
    - o **relatório sem as colunas S, T e U** (Excel): colunas na largura do conteúdo, folha **deitada**,
@@ -19,18 +19,16 @@ O app vigia a pasta **Documentos\FP** (criada sozinha na primeira abertura):
 
    Mudou a filial, a data ou as colunas? Ele prepara de novo.
 3. **Abrir PDF para imprimir** abre o PDF no leitor do Windows (Ctrl+P).
-4. **Finalizar sessão** pergunta onde salvar o PDF, o Word e o Excel e, depois de salvos, manda o relatório
-   baixado da pasta FP para a **Lixeira** (dá para recuperar). Relatório escolhido à mão, fora da pasta FP, não é apagado.
-
-Se chegar outro relatório na pasta com um já aberto, aparece o aviso **"Abrir"** (nada é trocado sem você pedir).
+4. **Finalizar sessão** pergunta onde salvar o PDF, o Word e o Excel e, depois de salvos, se o relatório escolhido
+   estiver na pasta FP, manda ele para a **Lixeira** (dá para recuperar). Fora da pasta FP, nada é apagado.
 
 Para salvar um código de barras escolhido para todas as filiais, o app entra na filial como a Parcial e o Scripts:
 filial aberta entra direto; filial com senha pede a senha uma vez neste computador.
 
 Onde fica cada parte:
 - `src-tauri/robo/`: planilha sem S, T e U e o PDF (Rust puro, testável com `cargo test -p robo`);
-- `src-tauri/src/sessao.rs`: pasta FP, sessão, "Finalizar", rede da Central (tabela da Anvisa com cópia no computador);
-- `web-app/`: o que só o app tem na tela (cartão "Impressão", barra da pasta, senha da filial, rede);
+- `src-tauri/src/sessao.rs`: leitura do relatório, sessão, "Finalizar", rede da Central (tabela da Anvisa com cópia no computador);
+- `web-app/`: o que só o app tem na tela (cartão "Impressão", janela de escolher o relatório, senha da filial, rede, versão);
 - `web/index.html`: **gerado** a partir do FP da Central (veja abaixo).
 
 ### Trazer as novidades do FP da Central
