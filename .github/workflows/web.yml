@@ -1,0 +1,65 @@
+name: Robô para a web (WebAssembly)
+
+# Compila o robô (PDF para imprimir e Excel sem S, T e U) para WebAssembly, para a versão
+# web do FP (apps.allansantiago.com/fp), e grava o resultado em web-robo/ neste repositório.
+# O repositório "fp" copia esses arquivos (veja o README dele).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/robo/**'
+      - 'src-tauri/robo-web/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-robo
+  cancel-in-progress: true
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: wasm
+
+      - name: Instalar wasm-bindgen (mesma versão do Cargo.lock)
+        working-directory: src-tauri
+        run: |
+          V=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          echo "wasm-bindgen $V"
+          cargo install wasm-bindgen-cli --version "$V" --locked
+
+      - name: Compilar
+        working-directory: src-tauri
+        env:
+          RUSTFLAGS: --cfg getrandom_backend="wasm_js"
+        run: cargo build -p robo-web --release --target wasm32-unknown-unknown
+
+      - name: Gerar os arquivos da web
+        run: |
+          rm -rf web-robo
+          wasm-bindgen --target no-modules --no-typescript --out-dir web-robo src-tauri/target/wasm32-unknown-unknown/release/robo_web.wasm
+          ls -la web-robo
+
+      - name: Gravar no repositório
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web-robo
+          git diff --cached --quiet && { echo "nada mudou"; exit 0; }
+          git commit -m "Robô para a web atualizado [skip ci]"
+          git push

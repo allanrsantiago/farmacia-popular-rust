@@ -10,7 +10,7 @@ name: Publicar release
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'web-robo/**', '.github/workflows/web.yml', 'src-tauri/robo-web/**']
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:

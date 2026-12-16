@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: [main]   # a main vira versão nova em "Publicar release"
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'web-robo/**', '.github/workflows/web.yml', 'src-tauri/robo-web/**']
 
 jobs:
   build:

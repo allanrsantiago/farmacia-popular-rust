@@ -6,7 +6,7 @@ authors = ["Farmácia Popular"]
 edition = "2021"
 
 [workspace]
-members = [".", "robo"]
+members = [".", "robo", "robo-web"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

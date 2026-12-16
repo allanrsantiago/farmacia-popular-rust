@@ -1,0 +1,17 @@
+[package]
+name = "robo-web"
+version = "1.0.0"
+edition = "2021"
+description = "O robô (PDF para imprimir e Excel sem S, T e U) compilado para a versão web do FP (WebAssembly)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+robo = { path = "../robo" }
+wasm-bindgen = "0.2"
+serde_json = "1"
+# o umya-spreadsheet sorteia números (getrandom); no navegador eles vêm do Web Crypto
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
