@@ -1,0 +1,529 @@
+//! Robô do Gerador FP.
+//!
+//! Recebe o relatório do Big (já lido pela página, célula por célula, como aparece no
+//! Excel) e o acompanhamento (uma linha por transação) e produz:
+//!   * `planilha_sem_stu`: o próprio .xlsx do relatório sem as colunas S, T e U, com as
+//!     colunas na largura do conteúdo e pronto para imprimir: folha deitada, todas as
+//!     colunas na largura de uma folha (as linhas continuam nas folhas seguintes) e o
+//!     cabeçalho repetido no topo de cada folha;
+//!   * `pdf_para_imprimir`: um PDF só com tudo o que vai para a impressora — primeiro a
+//!     planilha de acompanhamento (igual ao Word), depois o relatório do jeito acima.
+//!
+//! Não depende do Tauri: dá para testar em qualquer computador com `cargo test`.
+
+mod metricas;
+pub mod pdf;
+
+use pdf::{Alinhamento, Documento, Fonte, Pagina, A4_ALTURA, A4_LARGURA};
+use serde::Deserialize;
+
+/// Colunas tiradas do relatório: S, T e U (contando de zero: A = 0).
+pub const COLUNAS_REMOVIDAS: [usize; 3] = [18, 19, 20];
+
+/// Logo da Francy (o mesmo do modelo do Word).
+pub const LOGO: &[u8] = include_bytes!("../assets/logo.jpg");
+
+// ---------------------------------------------------------------------------
+// Dados recebidos da página
+// ---------------------------------------------------------------------------
+
+/// Uma célula como o Excel mostra: o texto e se é número (número fica à direita).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Celula {
+    #[serde(default)]
+    pub t: String,
+    #[serde(default)]
+    pub n: bool,
+}
+
+/// Células mescladas numa linha (de `c0` até `c1`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mescla {
+    pub r: usize,
+    pub c0: usize,
+    pub c1: usize,
+}
+
+/// O relatório inteiro, a partir da célula A1.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Grade {
+    pub linhas: Vec<Vec<Celula>>,
+    /// Linha do cabeçalho ("Descrição do Produto"…), contando de zero.
+    pub cabecalho: usize,
+    #[serde(default)]
+    pub mescladas: Vec<Mescla>,
+    /// Aba do relatório usada (contando de zero).
+    #[serde(default)]
+    pub aba: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LinhaAcompanhamento {
+    #[serde(default)]
+    pub colab: String,
+    #[serde(default)]
+    pub pac: String,
+    #[serde(default)]
+    pub valor: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Acompanhamento {
+    pub filial: String,
+    /// "dd/mm/aaaa"
+    pub data: String,
+    pub linhas: Vec<LinhaAcompanhamento>,
+}
+
+// ---------------------------------------------------------------------------
+// Relatório sem S, T e U + largura das colunas
+// ---------------------------------------------------------------------------
+
+/// Nova posição de uma coluna depois de tirar S, T e U (`None` = foi removida).
+fn nova_coluna(c: usize) -> Option<usize> {
+    if COLUNAS_REMOVIDAS.contains(&c) {
+        return None;
+    }
+    Some(c - COLUNAS_REMOVIDAS.iter().filter(|&&r| r < c).count())
+}
+
+impl Grade {
+    /// A mesma grade sem as colunas S, T e U, e sem as linhas vazias do fim.
+    pub fn sem_stu(&self) -> Grade {
+        let mut linhas: Vec<Vec<Celula>> = self
+            .linhas
+            .iter()
+            .map(|l| {
+                let mut nova: Vec<Celula> = l.iter().enumerate().filter(|(c, _)| nova_coluna(*c).is_some()).map(|(_, x)| x.clone()).collect();
+                while nova.last().is_some_and(|x| x.t.trim().is_empty()) {
+                    nova.pop();
+                }
+                nova
+            })
+            .collect();
+        while linhas.len() > self.cabecalho + 1 && linhas.last().is_some_and(|l| l.is_empty()) {
+            linhas.pop();
+        }
+        let mescladas = self
+            .mescladas
+            .iter()
+            .filter_map(|m| {
+                let cols: Vec<usize> = (m.c0..=m.c1).filter_map(nova_coluna).collect();
+                Some(Mescla { r: m.r, c0: *cols.first()?, c1: *cols.last()? })
+            })
+            .filter(|m| m.c1 > m.c0)
+            .collect();
+        Grade { linhas, cabecalho: self.cabecalho, mescladas, aba: self.aba }
+    }
+
+    pub fn colunas(&self) -> usize {
+        self.linhas.iter().map(|l| l.len()).max().unwrap_or(0)
+    }
+
+    fn texto(&self, r: usize, c: usize) -> &str {
+        self.linhas.get(r).and_then(|l| l.get(c)).map(|x| x.t.trim()).unwrap_or("")
+    }
+
+    fn mescla_em(&self, r: usize, c: usize) -> Option<&Mescla> {
+        self.mescladas.iter().find(|m| m.r == r && m.c0 <= c && c <= m.c1)
+    }
+
+    /// Até que coluna o texto da célula pode ocupar: as vizinhas da direita vazias (como no
+    /// Excel, o texto "passa por cima" delas) ou o fim da mescla.
+    fn alcance(&self, r: usize, c: usize, ncols: usize) -> usize {
+        if let Some(m) = self.mescla_em(r, c) {
+            return m.c1;
+        }
+        let cel = &self.linhas[r][c];
+        if cel.n {
+            return c;
+        }
+        let mut k = c;
+        while k + 1 < ncols && self.texto(r, k + 1).is_empty() && self.mescla_em(r, k + 1).is_none() {
+            k += 1;
+        }
+        k
+    }
+}
+
+/// Tamanho da letra do relatório antes de reduzir para caber (Arial 10, parecido com a Calibri 11 do Excel).
+const FONTE_PLANILHA: f64 = 10.0;
+/// Folga de cada lado do texto dentro da coluna.
+const FOLGA: f64 = 3.0;
+/// Coluna vazia fica estreitinha (só um respiro).
+const COLUNA_MINIMA: f64 = 6.0;
+
+fn fonte_da_linha(g: &Grade, r: usize) -> Fonte {
+    if r == g.cabecalho { Fonte::Negrito } else { Fonte::Normal }
+}
+
+/// Largura de cada coluna (em pontos, no tamanho normal da letra), do tamanho do conteúdo,
+/// como o "auto ajuste" do Excel. Texto que passa por cima das vizinhas vazias não alarga a coluna.
+pub fn larguras(g: &Grade) -> Vec<f64> {
+    let ncols = g.colunas();
+    let mut w = vec![COLUNA_MINIMA; ncols];
+    let mut largos: Vec<(usize, usize, f64)> = Vec::new();
+    for (r, linha) in g.linhas.iter().enumerate() {
+        let fonte = fonte_da_linha(g, r);
+        for (c, cel) in linha.iter().enumerate() {
+            let t = cel.t.trim();
+            if t.is_empty() || g.mescla_em(r, c).is_some_and(|m| m.c0 != c) {
+                continue;
+            }
+            let precisa = pdf::largura(t, fonte, FONTE_PLANILHA) + 2.0 * FOLGA;
+            let ate = g.alcance(r, c, ncols);
+            if ate == c {
+                w[c] = w[c].max(precisa);
+            } else {
+                largos.push((c, ate, precisa));
+            }
+        }
+    }
+    // primeiro os que ocupam menos colunas (ex.: a data que só invade a vizinha) e depois os
+    // mais largos (títulos), para um título não alargar uma coluna que a data já alargaria
+    largos.sort_by_key(|&(c, ate, _)| ate - c);
+    for (c, ate, precisa) in largos {
+        let tem: f64 = w[c..=ate].iter().sum();
+        if tem < precisa {
+            w[c] += precisa - tem;
+        }
+    }
+    w
+}
+
+/// Largura em pontos → largura do Excel (em "caracteres", 7 pixels cada).
+pub fn largura_excel(pontos: f64) -> f64 {
+    ((pontos / 0.75) / 7.0 * 100.0).round() / 100.0
+}
+
+// ---------------------------------------------------------------------------
+// .xlsx sem S, T e U, pronto para imprimir
+// ---------------------------------------------------------------------------
+
+fn letra(c: usize) -> String {
+    let mut n = c + 1;
+    let mut s = String::new();
+    while n > 0 {
+        let m = (n - 1) % 26;
+        s.insert(0, (b'A' + m as u8) as char);
+        n = (n - 1) / 26;
+    }
+    s
+}
+
+fn preparar_impressao(ws: &mut umya_spreadsheet::Worksheet, aba: usize, linha_cabecalho: usize, larg: &[f64]) {
+    use umya_spreadsheet::{DefinedName, OrientationValues};
+    for (c, p) in larg.iter().enumerate() {
+        ws.column_dimension_mut(&letra(c)).set_width(largura_excel(*p));
+    }
+    let ps = ws.page_setup_mut();
+    ps.set_orientation(OrientationValues::Landscape);
+    ps.set_paper_size(9); // A4
+    ps.set_fit_to_page(true);
+    ps.set_fit_to_width(1); // todas as colunas na largura de uma folha
+    ps.set_fit_to_height(0); // quantas folhas forem precisas para as linhas
+    let pm = ws.page_margins_mut();
+    pm.set_left(0.25);
+    pm.set_right(0.25);
+    pm.set_top(0.75);
+    pm.set_bottom(0.75);
+    pm.set_header(0.3);
+    pm.set_footer(0.3);
+    // cabeçalho repetido no topo de cada folha
+    let nome = ws.name().replace('\'', "''");
+    ws.defined_names_mut().retain(|d| d.name() != "_xlnm.Print_Titles");
+    let mut titulos = DefinedName::default();
+    titulos.set_name("_xlnm.Print_Titles");
+    titulos.set_address(format!("'{nome}'!${0}:${0}", linha_cabecalho + 1));
+    titulos.set_local_sheet_id(aba as u32);
+    ws.add_defined_names(titulos);
+}
+
+/// Gera o .xlsx do relatório sem as colunas S, T e U, pronto para imprimir.
+///
+/// Usa o arquivo original (mantém formatação, números e datas). Se não der para abri-lo
+/// (ex.: relatório em .xls antigo ou .csv), monta uma planilha nova com o que a página leu.
+pub fn planilha_sem_stu(original: Option<&[u8]>, grade: &Grade) -> Result<Vec<u8>, String> {
+    let limpa = grade.sem_stu();
+    let larg = larguras(&limpa);
+    let livro = original.and_then(|bytes| umya_spreadsheet::reader::xlsx::read_reader(std::io::Cursor::new(bytes.to_vec()), true).ok());
+    let (mut livro, aba) = match livro {
+        Some(mut l) if l.sheet(grade.aba).is_ok() => {
+            let ws = l.sheet_mut(grade.aba).unwrap();
+            ws.remove_column("S", 3);
+            (l, grade.aba)
+        }
+        _ => {
+            let mut l = umya_spreadsheet::new_file();
+            let ws = l.sheet_mut(0).unwrap();
+            let _ = ws.set_name("Relatório");
+            for (r, linha) in limpa.linhas.iter().enumerate() {
+                for (c, cel) in linha.iter().enumerate() {
+                    if !cel.t.trim().is_empty() {
+                        ws.cell_mut((c as u32 + 1, r as u32 + 1)).set_value(cel.t.trim());
+                    }
+                }
+            }
+            (l, 0)
+        }
+    };
+    let ws = livro.sheet_mut(aba).map_err(|e| format!("aba do relatório não encontrada: {e}"))?;
+    preparar_impressao(ws, aba, limpa.cabecalho, &larg);
+    let mut saida = std::io::Cursor::new(Vec::new());
+    umya_spreadsheet::writer::xlsx::write_writer(&livro, &mut saida).map_err(|e| format!("não consegui montar a planilha: {e}"))?;
+    Ok(saida.into_inner())
+}
+
+// ---------------------------------------------------------------------------
+// PDF: acompanhamento (igual ao Word) + relatório
+// ---------------------------------------------------------------------------
+
+/// Quantas páginas de cada parte o PDF tem.
+#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+pub struct Paginas {
+    pub acompanhamento: usize,
+    pub relatorio: usize,
+}
+
+/// PDF com tudo para imprimir: o acompanhamento e, em seguida, o relatório sem S, T e U.
+pub fn pdf_para_imprimir(ac: &Acompanhamento, grade: &Grade) -> (Vec<u8>, Paginas) {
+    let mut doc = Documento::default();
+    desenhar_acompanhamento(&mut doc, ac);
+    let a = doc.total_paginas();
+    desenhar_relatorio(&mut doc, &grade.sem_stu());
+    let total = doc.total_paginas();
+    (doc.montar(Some(LOGO)), Paginas { acompanhamento: a, relatorio: total - a })
+}
+
+// Medidas do modelo do Word (A4 deitada; margens 3 cm em cima/embaixo e 2,5 cm nos lados).
+const W_ESQ: f64 = 70.85;
+const W_TOPO: f64 = 85.05;
+const W_BASE: f64 = A4_ALTURA - 85.05;
+const W_LARGURA: f64 = 699.7;
+const W_COLUNAS: [f64; 4] = [84.15, 185.0, 335.0, 95.55]; // QUANTIDADE | VENDEDOR | CLIENTE | VALOR
+const W_LINHA: f64 = 12.65; // Arial 11, espaçamento simples
+const W_LETRA: f64 = 11.0;
+const BORDA: f64 = 0.5;
+
+fn desenhar_acompanhamento(doc: &mut Documento, ac: &Acompanhamento) {
+    let p = doc.nova_pagina();
+    // 1ª tabela: logo + título, e a linha da filial e data
+    let (x0, y0) = (W_ESQ, W_TOPO);
+    let h1 = 49.0;
+    let h2 = 19.3;
+    p.logo(x0, y0, 77.25, 48.75);
+    let livre = x0 + 77.25;
+    p.texto_alinhado(livre, x0 + W_LARGURA - livre, y0 + 34.0, 16.0, Fonte::NegritoItalico, Alinhamento::Centro, "PLANILHA DE ACOMPANHAMENTO DE FARMÁCIA POPULAR");
+    let sub = format!("FARMÁCIA POPULAR ({}) – {}", ac.filial, ac.data);
+    p.texto_alinhado(x0, W_LARGURA, y0 + h1 + 15.3, 16.0, Fonte::Negrito, Alinhamento::Centro, &sub);
+    p.retangulo(x0, y0, W_LARGURA, h1 + h2, BORDA);
+    p.linha(x0, y0 + h1, x0 + W_LARGURA, y0 + h1, BORDA, 0.0);
+
+    // 2ª tabela: uma linha por transação (no mínimo 19 linhas, como o modelo)
+    let mut y = y0 + h1 + h2 + 22.0;
+    let cabecalho = ["QUANTIDADE", "VENDEDOR", "CLIENTE", "VALOR"].map(String::from);
+    y = linha_acompanhamento(p, y, &cabecalho, true);
+    let n = ac.linhas.len().max(19);
+    for i in 0..n {
+        let l = ac.linhas.get(i);
+        let vals = [
+            (i + 1).to_string(),
+            l.map(|l| l.colab.clone()).unwrap_or_default(),
+            l.map(|l| l.pac.clone()).unwrap_or_default(),
+            l.map(|l| l.valor.clone()).unwrap_or_default(),
+        ];
+        let h = altura_acompanhamento(&vals);
+        if y + h > W_BASE {
+            // continua na folha seguinte, repetindo o cabeçalho da tabela
+            let p2 = doc.nova_pagina();
+            y = linha_acompanhamento(p2, W_TOPO, &cabecalho, true);
+        }
+        y = linha_acompanhamento(doc.pagina_atual(), y, &vals, false);
+    }
+
+    // assinatura: as três linhas ficam sempre juntas na mesma folha
+    let passo = W_LETRA * 1.15 * 1.079; // linha do parágrafo do Word (1,08)
+    let bloco = 12.0 + 3.0 * passo + 2.0 * 8.0;
+    if y + bloco > W_BASE {
+        doc.nova_pagina();
+        y = W_TOPO - 12.0;
+    }
+    let p = doc.pagina_atual();
+    let direita = W_ESQ + W_LARGURA - 5.4;
+    let mut base = y + 12.0 + 10.2;
+    for t in [
+        "ASSINATURA DO RESPONSAVEL QUE CONFERIU E ORGANIZOU O RELATORIO.",
+        "________________________________________________________________",
+        "IMPRIMIR NO VERSO O RELATORIO DO BIG.",
+    ] {
+        let w = pdf::largura(t, Fonte::Italico, W_LETRA);
+        p.texto(direita - w, base, W_LETRA, Fonte::Italico, t);
+        base += passo + 8.0;
+    }
+}
+
+fn linhas_celula(texto: &str, coluna: usize, negrito: bool) -> Vec<String> {
+    let fonte = if negrito { Fonte::Negrito } else { Fonte::Normal };
+    pdf::quebrar(texto, fonte, W_LETRA, W_COLUNAS[coluna] - 10.8)
+}
+
+fn altura_acompanhamento(vals: &[String; 4]) -> f64 {
+    let n = (0..4).map(|c| linhas_celula(&vals[c], c, c == 0).len()).max().unwrap_or(1);
+    n as f64 * W_LINHA + 0.35
+}
+
+/// Desenha uma linha da tabela do acompanhamento a partir de `y` e devolve onde ela termina.
+fn linha_acompanhamento(p: &mut Pagina, y: f64, vals: &[String; 4], cabecalho: bool) -> f64 {
+    let h = altura_acompanhamento(vals);
+    let mut x = W_ESQ;
+    for (c, w) in W_COLUNAS.iter().enumerate() {
+        let negrito = cabecalho || c == 0;
+        let fonte = if negrito { Fonte::Negrito } else { Fonte::Normal };
+        for (i, l) in linhas_celula(&vals[c], c, negrito).iter().enumerate() {
+            p.texto_alinhado(x, *w, y + 10.5 + i as f64 * W_LINHA, W_LETRA, fonte, Alinhamento::Centro, l);
+        }
+        p.retangulo(x, y, *w, h, BORDA);
+        x += w;
+    }
+    y + h
+}
+
+// Relatório: margens "estreitas" do Excel (0,25" nos lados, 0,75" em cima e embaixo).
+const R_ESQ: f64 = 18.0;
+const R_TOPO: f64 = 54.0;
+const R_BASE: f64 = A4_ALTURA - 54.0;
+const R_LARGURA: f64 = A4_LARGURA - 36.0;
+const R_ALTURA_LINHA: f64 = 13.5;
+
+/// Escala para todas as colunas caberem na largura da folha (como o "ajustar a 1 página
+/// de largura" do Excel, que usa porcentagem inteira).
+pub fn escala(larg: &[f64]) -> f64 {
+    let total: f64 = larg.iter().sum();
+    if total <= R_LARGURA {
+        return 1.0;
+    }
+    ((R_LARGURA / total * 100.0).floor() / 100.0).max(0.1)
+}
+
+fn desenhar_relatorio(doc: &mut Documento, g: &Grade) {
+    if g.linhas.iter().all(|l| l.iter().all(|c| c.t.trim().is_empty())) {
+        return;
+    }
+    let larg = larguras(g);
+    let s = escala(&larg);
+    let xs: Vec<f64> = larg.iter().scan(R_ESQ, |x, w| { let a = *x; *x += w * s; Some(a) }).collect();
+    let largura_total: f64 = larg.iter().sum::<f64>() * s;
+    let h = R_ALTURA_LINHA * s;
+    let ncols = g.colunas();
+
+    let mut p = doc.nova_pagina();
+    let mut y = R_TOPO;
+    for r in 0..g.linhas.len() {
+        if y + h > R_BASE {
+            p = doc.nova_pagina();
+            y = R_TOPO;
+            if r > g.cabecalho {
+                y = linha_relatorio(p, g, g.cabecalho, y, &xs, &larg, s, ncols, largura_total);
+            }
+        }
+        y = linha_relatorio(p, g, r, y, &xs, &larg, s, ncols, largura_total);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn linha_relatorio(p: &mut Pagina, g: &Grade, r: usize, y: f64, xs: &[f64], larg: &[f64], s: f64, ncols: usize, largura_total: f64) -> f64 {
+    let h = R_ALTURA_LINHA * s;
+    let tam = FONTE_PLANILHA * s;
+    let fonte = fonte_da_linha(g, r);
+    let base = y + h * 0.5 + tam * 0.35;
+    for (c, cel) in g.linhas[r].iter().enumerate() {
+        let t = cel.t.trim();
+        if t.is_empty() || g.mescla_em(r, c).is_some_and(|m| m.c0 != c) {
+            continue;
+        }
+        let ate = g.alcance(r, c, ncols);
+        let x = xs[c];
+        let w: f64 = larg[c..=ate].iter().sum::<f64>() * s;
+        let folga = FOLGA * s;
+        let tw = pdf::largura(t, fonte, tam);
+        let alinhar = if cel.n { Alinhamento::Direita } else { Alinhamento::Esquerda };
+        let corta = tw > w - 2.0 * folga + 0.01;
+        if corta {
+            p.recortar(x, y, w, h);
+        }
+        p.texto_alinhado(x + folga, w - 2.0 * folga, base, tam, fonte, alinhar, t);
+        if corta {
+            p.fim_recorte();
+        }
+    }
+    if r == g.cabecalho {
+        p.linha(R_ESQ, y + h, R_ESQ + largura_total, y + h, 0.6, 0.35);
+    }
+    y + h
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn cel(t: &str) -> Celula {
+        Celula { t: t.into(), n: false }
+    }
+    fn numc(t: &str) -> Celula {
+        Celula { t: t.into(), n: true }
+    }
+
+    fn grade_exemplo() -> Grade {
+        let mut cab: Vec<Celula> = (0..21).map(|i| cel(&format!("Coluna {}", letra(i)))).collect();
+        cab[0] = cel("Data/Hora da Transação");
+        cab[1] = Celula::default(); // como no Big: o título de A passa por cima de B
+        let mut l1: Vec<Celula> = vec![Celula::default(); 21];
+        l1[1] = cel("Nº do Lançamento da Transação: 1111111");
+        let mut l2: Vec<Celula> = (0..21).map(|i| numc(&format!("{},5", i))).collect();
+        l2[10] = cel("LOSARTANA 50MG C/30 CPR NEO QUIMICA");
+        Grade { linhas: vec![vec![], vec![cel("Relatório")], cab, l1, l2, vec![], vec![]], cabecalho: 2, mescladas: vec![], aba: 0 }
+    }
+
+    #[test]
+    fn tira_s_t_e_u() {
+        let g = grade_exemplo().sem_stu();
+        assert_eq!(g.colunas(), 18);
+        assert_eq!(g.linhas[2][17].t, "Coluna R");
+        assert_eq!(g.linhas.len(), 5, "linhas vazias do fim saem");
+        assert_eq!(nova_coluna(17), Some(17));
+        assert_eq!(nova_coluna(18), None);
+        assert_eq!(nova_coluna(21), Some(18));
+    }
+
+    #[test]
+    fn texto_que_passa_por_cima_nao_alarga_a_coluna() {
+        let g = grade_exemplo().sem_stu();
+        let w = larguras(&g);
+        // B só tem o "Nº do Lançamento…", que ocupa as vizinhas vazias
+        assert!(w[1] < 40.0, "{}", w[1]);
+        // K tem o nome do produto inteiro
+        assert!(w[10] >= pdf::largura("LOSARTANA 50MG C/30 CPR NEO QUIMICA", Fonte::Normal, 10.0));
+        let s = escala(&w);
+        assert!(w.iter().sum::<f64>() * s <= R_LARGURA + 0.01);
+    }
+
+    #[test]
+    fn letras_das_colunas() {
+        assert_eq!(letra(0), "A");
+        assert_eq!(letra(17), "R");
+        assert_eq!(letra(26), "AA");
+    }
+
+    #[test]
+    fn pdf_tem_as_duas_partes() {
+        let ac = Acompanhamento {
+            filial: "F12".into(),
+            data: "16/12/2026".into(),
+            linhas: (0..30).map(|i| LinhaAcompanhamento { colab: "ATENDENTE".into(), pac: format!("PACIENTE {i}"), valor: "R$ 9,60".into() }).collect(),
+        };
+        let (bytes, pags) = pdf_para_imprimir(&ac, &grade_exemplo());
+        assert!(bytes.starts_with(b"%PDF-1.4"));
+        assert_eq!(pags.acompanhamento, 2, "30 linhas não cabem numa folha");
+        assert_eq!(pags.relatorio, 1);
+    }
+}

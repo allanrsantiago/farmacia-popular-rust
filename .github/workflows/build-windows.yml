@@ -1,11 +1,14 @@
 name: Build de teste (Windows)
 
-# Compilação manual só para testar o instalador, sem publicar release e sem atualização
-# automática. Para lançar uma versão de verdade, use a tag (veja release.yml).
-# Actions → "Build de teste (Windows)" → Run workflow.
+# Compila o instalador para testar, sem publicar release e sem atualização automática.
+# Roda a cada envio (push) e também à mão: Actions → "Build de teste (Windows)" → Run workflow.
+# Para lançar uma versão de verdade, use a tag (veja release.yml).
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md']
 
 jobs:
   build:
@@ -21,6 +24,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+
+      - name: Testar o robô (planilha sem S, T e U e PDF)
+        shell: bash
+        working-directory: src-tauri
+        run: cargo test -p robo
 
       - name: Compilar instalador NSIS
         shell: bash

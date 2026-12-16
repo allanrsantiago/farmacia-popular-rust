@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sessao;
 mod updater;
 
 use std::{path::PathBuf, time::Duration};
@@ -66,7 +67,7 @@ async fn save_docx(request: Request<'_>) -> Result<(), String> {
 }
 
 /// Decodifica texto em "percent-encoding" (resultado de `encodeURIComponent`).
-fn percent_decode(input: &str) -> Option<String> {
+pub(crate) fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -93,14 +94,27 @@ fn main() {
                 .build(),
         )
         .manage(updater::PendingUpdate::default())
+        .manage(sessao::Sessao::default())
         .invoke_handler(tauri::generate_handler![
             app_ready,
             save_docx,
             updater::app_version,
             updater::check_update,
             updater::install_update,
+            sessao::fp_pasta,
+            sessao::fp_ler,
+            sessao::fp_abrir_pasta,
+            sessao::fp_sessao_arquivo,
+            sessao::fp_gerar,
+            sessao::fp_abrir_pdf,
+            sessao::fp_finalizar,
+            sessao::fp_sessao_limpar,
+            sessao::fp_cmed,
+            sessao::fp_api,
         ])
         .setup(|app| {
+            // robô: vigia a pasta Documentos\FP
+            sessao::vigiar(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
                 // Cor de fundo nativa igual à do tema do Windows (mesma do app):
                 // sem "flash" branco ao abrir ou ao redimensionar a janela.

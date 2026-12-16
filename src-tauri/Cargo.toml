@@ -5,6 +5,9 @@ description = "Gerador de Relatório - Farmácia Popular"
 authors = ["Farmácia Popular"]
 edition = "2021"
 
+[workspace]
+members = [".", "robo"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -14,6 +17,11 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"   # exigido pelo código que o Tauri gera a partir da seção "plugins" do tauri.conf.json
+robo = { path = "robo" }  # planilha sem S, T e U + PDF para imprimir (testável sem o Tauri)
+trash = "5"          # "Finalizar sessão" manda o relatório para a Lixeira
+# rede da Central de apps (tabela da Anvisa e códigos escolhidos), com o mesmo TLS do atualizador
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 # Perfil de release otimizado: executável menor (download de atualização mais
 # rápido), abertura mais ágil e menos memória. Não afeta o modo de desenvolvimento.
