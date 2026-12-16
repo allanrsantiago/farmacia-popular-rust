@@ -11,8 +11,11 @@
 //!
 //! Não depende do Tauri: dá para testar em qualquer computador com `cargo test`.
 
+pub mod formatacao;
 mod metricas;
 pub mod pdf;
+
+use formatacao::{Formatacao, Vertical};
 
 use pdf::{Alinhamento, Documento, Fonte, Pagina, A4_ALTURA, A4_LARGURA};
 use serde::Deserialize;
@@ -55,6 +58,9 @@ pub struct Grade {
     /// Aba do relatório usada (contando de zero).
     #[serde(default)]
     pub aba: usize,
+    /// Formatação lida do .xlsx original (cores, negrito, bordas…); `None` = sem formatação.
+    #[serde(skip)]
+    pub formato: Option<Formatacao>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,7 +119,18 @@ impl Grade {
             })
             .filter(|m| m.c1 > m.c0)
             .collect();
-        Grade { linhas, cabecalho: self.cabecalho, mescladas, aba: self.aba }
+        let formato = self.formato.as_ref().map(|f| Formatacao {
+            celulas: f.celulas.iter().map(|l| l.iter().enumerate().filter(|(c, _)| nova_coluna(*c).is_some()).map(|(_, e)| e.clone()).collect()).collect(),
+            alturas: f.alturas.clone(),
+        });
+        Grade { linhas, cabecalho: self.cabecalho, mescladas, aba: self.aba, formato }
+    }
+
+    /// A mesma grade com a formatação do .xlsx original (se der para ler).
+    pub fn com_formatacao(&self, original: Option<&[u8]>) -> Grade {
+        let mut g = self.clone();
+        g.formato = original.and_then(|o| formatacao::ler(o, self.aba, self.linhas.len(), self.colunas()));
+        g
     }
 
     pub fn colunas(&self) -> usize {
@@ -153,8 +170,31 @@ const FOLGA: f64 = 3.0;
 /// Coluna vazia fica estreitinha (só um respiro).
 const COLUNA_MINIMA: f64 = 6.0;
 
-fn fonte_da_linha(g: &Grade, r: usize) -> Fonte {
-    if r == g.cabecalho { Fonte::Negrito } else { Fonte::Normal }
+/// Fonte e tamanho (no PDF) de uma célula: os do Excel, ou, sem formatação, Arial 10
+/// com o cabeçalho em negrito.
+fn fonte_celula(g: &Grade, r: usize, c: usize) -> (Fonte, f64) {
+    match &g.formato {
+        Some(f) => {
+            let e = f.estilo(r, c).cloned().unwrap_or_default();
+            let fonte = match (e.negrito, e.italico) {
+                (true, true) => Fonte::NegritoItalico,
+                (true, false) => Fonte::Negrito,
+                (false, true) => Fonte::Italico,
+                (false, false) => Fonte::Normal,
+            };
+            (fonte, e.tamanho)
+        }
+        None => (if r == g.cabecalho { Fonte::Negrito } else { Fonte::Normal }, FONTE_PLANILHA),
+    }
+}
+
+fn quebra_texto(g: &Grade, r: usize, c: usize) -> bool {
+    g.formato.as_ref().and_then(|f| f.estilo(r, c)).is_some_and(|e| e.quebrar)
+}
+
+/// Altura da linha no PDF (antes da escala).
+fn altura_linha(g: &Grade, r: usize) -> f64 {
+    g.formato.as_ref().and_then(|f| f.alturas.get(r).copied()).unwrap_or(R_ALTURA_LINHA)
 }
 
 /// Largura de cada coluna (em pontos, no tamanho normal da letra), do tamanho do conteúdo,
@@ -164,13 +204,19 @@ pub fn larguras(g: &Grade) -> Vec<f64> {
     let mut w = vec![COLUNA_MINIMA; ncols];
     let mut largos: Vec<(usize, usize, f64)> = Vec::new();
     for (r, linha) in g.linhas.iter().enumerate() {
-        let fonte = fonte_da_linha(g, r);
         for (c, cel) in linha.iter().enumerate() {
             let t = cel.t.trim();
             if t.is_empty() || g.mescla_em(r, c).is_some_and(|m| m.c0 != c) {
                 continue;
             }
-            let precisa = pdf::largura(t, fonte, FONTE_PLANILHA) + 2.0 * FOLGA;
+            let (fonte, tam) = fonte_celula(g, r, c);
+            // texto com "quebrar texto automaticamente": basta caber a palavra maior
+            let medida = if quebra_texto(g, r, c) {
+                t.split_whitespace().map(|p| pdf::largura(p, fonte, tam)).fold(0.0, f64::max)
+            } else {
+                pdf::largura(t, fonte, tam)
+            };
+            let precisa = medida + 2.0 * FOLGA;
             let ate = g.alcance(r, c, ncols);
             if ate == c {
                 w[c] = w[c].max(precisa);
@@ -244,7 +290,7 @@ fn preparar_impressao(ws: &mut umya_spreadsheet::Worksheet, aba: usize, linha_ca
 /// Usa o arquivo original (mantém formatação, números e datas). Se não der para abri-lo
 /// (ex.: relatório em .xls antigo ou .csv), monta uma planilha nova com o que a página leu.
 pub fn planilha_sem_stu(original: Option<&[u8]>, grade: &Grade) -> Result<Vec<u8>, String> {
-    let limpa = grade.sem_stu();
+    let limpa = grade.com_formatacao(original).sem_stu();
     let larg = larguras(&limpa);
     let livro = original.and_then(|bytes| umya_spreadsheet::reader::xlsx::read_reader(std::io::Cursor::new(bytes.to_vec()), true).ok());
     let (mut livro, aba) = match livro {
@@ -285,12 +331,13 @@ pub struct Paginas {
     pub relatorio: usize,
 }
 
-/// PDF com tudo para imprimir: o acompanhamento e, em seguida, o relatório sem S, T e U.
-pub fn pdf_para_imprimir(ac: &Acompanhamento, grade: &Grade) -> (Vec<u8>, Paginas) {
+/// PDF com tudo para imprimir: o acompanhamento e, em seguida, o relatório sem S, T e U,
+/// com a formatação do Excel (`original` = o .xlsx do relatório).
+pub fn pdf_para_imprimir(ac: &Acompanhamento, grade: &Grade, original: Option<&[u8]>) -> (Vec<u8>, Paginas) {
     let mut doc = Documento::default();
     desenhar_acompanhamento(&mut doc, ac);
     let a = doc.total_paginas();
-    desenhar_relatorio(&mut doc, &grade.sem_stu());
+    desenhar_relatorio(&mut doc, &grade.com_formatacao(original).sem_stu());
     let total = doc.total_paginas();
     (doc.montar(Some(LOGO)), Paginas { acompanhamento: a, relatorio: total - a })
 }
@@ -413,12 +460,12 @@ fn desenhar_relatorio(doc: &mut Documento, g: &Grade) {
     let s = escala(&larg);
     let xs: Vec<f64> = larg.iter().scan(R_ESQ, |x, w| { let a = *x; *x += w * s; Some(a) }).collect();
     let largura_total: f64 = larg.iter().sum::<f64>() * s;
-    let h = R_ALTURA_LINHA * s;
     let ncols = g.colunas();
 
     let mut p = doc.nova_pagina();
     let mut y = R_TOPO;
     for r in 0..g.linhas.len() {
+        let h = altura_linha(g, r) * s;
         if y + h > R_BASE {
             p = doc.nova_pagina();
             y = R_TOPO;
@@ -432,32 +479,93 @@ fn desenhar_relatorio(doc: &mut Documento, g: &Grade) {
 
 #[allow(clippy::too_many_arguments)]
 fn linha_relatorio(p: &mut Pagina, g: &Grade, r: usize, y: f64, xs: &[f64], larg: &[f64], s: f64, ncols: usize, largura_total: f64) -> f64 {
-    let h = R_ALTURA_LINHA * s;
-    let tam = FONTE_PLANILHA * s;
-    let fonte = fonte_da_linha(g, r);
-    let base = y + h * 0.5 + tam * 0.35;
+    let h = altura_linha(g, r) * s;
+    let faixa = |c0: usize, c1: usize| larg[c0..=c1.min(larg.len() - 1)].iter().sum::<f64>() * s;
+    let mescla = |c: usize| g.mescla_em(r, c).map(|m| (m.c0, m.c1)).unwrap_or((c, c));
+
+    // 1) cor de fundo (célula mesclada usa a da primeira)
+    if let Some(f) = &g.formato {
+        for c in 0..ncols {
+            let (c0, c1) = mescla(c);
+            if c != c0 {
+                continue;
+            }
+            if let Some(cor) = f.estilo(r, c0).and_then(|e| e.fundo) {
+                p.preencher_cor(xs[c0], y, faixa(c0, c1), h, cor);
+            }
+        }
+    }
+
+    // 2) textos
     for (c, cel) in g.linhas[r].iter().enumerate() {
         let t = cel.t.trim();
         if t.is_empty() || g.mescla_em(r, c).is_some_and(|m| m.c0 != c) {
             continue;
         }
-        let ate = g.alcance(r, c, ncols);
+        let est = g.formato.as_ref().and_then(|f| f.estilo(r, c));
+        let (fonte, tam0) = fonte_celula(g, r, c);
+        let tam = tam0 * s;
+        let alinhar = est.and_then(|e| e.horizontal).unwrap_or(if cel.n { Alinhamento::Direita } else { Alinhamento::Esquerda });
+        let mesclada = g.mescla_em(r, c).is_some();
+        // texto à esquerda "passa por cima" das vizinhas vazias, como no Excel
+        let ate = if mesclada || matches!(alinhar, Alinhamento::Esquerda) { g.alcance(r, c, ncols) } else { c };
         let x = xs[c];
-        let w: f64 = larg[c..=ate].iter().sum::<f64>() * s;
+        let w = faixa(c, ate);
         let folga = FOLGA * s;
-        let tw = pdf::largura(t, fonte, tam);
-        let alinhar = if cel.n { Alinhamento::Direita } else { Alinhamento::Esquerda };
-        let corta = tw > w - 2.0 * folga + 0.01;
+        let cor = est.and_then(|e| e.cor);
+        let vertical = est.map(|e| e.vertical).unwrap_or(if g.formato.is_some() { Vertical::Baixo } else { Vertical::Meio });
+        let linhas = if est.is_some_and(|e| e.quebrar) { pdf::quebrar(t, fonte, tam, w - 2.0 * folga) } else { vec![t.to_string()] };
+        let passo = tam * 1.2;
+        let bloco = passo * (linhas.len() as f64 - 1.0);
+        let primeira = match vertical {
+            Vertical::Cima => y + 1.5 * s + tam * 0.8,
+            Vertical::Meio => y + (h - bloco) * 0.5 + tam * 0.35,
+            Vertical::Baixo => y + h - bloco - tam * 0.22 - 1.2 * s,
+        };
+        let corta = linhas.len() > 1 || linhas.iter().any(|l| pdf::largura(l, fonte, tam) > w - 2.0 * folga + 0.01);
         if corta {
             p.recortar(x, y, w, h);
         }
-        p.texto_alinhado(x + folga, w - 2.0 * folga, base, tam, fonte, alinhar, t);
+        for (i, l) in linhas.iter().enumerate() {
+            p.texto_cor(x + folga, w - 2.0 * folga, primeira + i as f64 * passo, tam, fonte, alinhar, l, cor);
+        }
         if corta {
             p.fim_recorte();
         }
     }
-    if r == g.cabecalho {
-        p.linha(R_ESQ, y + h, R_ESQ + largura_total, y + h, 0.6, 0.35);
+
+    // 3) bordas (as de dentro de uma célula mesclada não aparecem, como no Excel)
+    match &g.formato {
+        Some(f) => {
+            for c in 0..ncols {
+                let Some(e) = f.estilo(r, c) else { continue };
+                let (c0, c1) = mescla(c);
+                let (x0, x1) = (xs[c], xs[c] + larg[c] * s);
+                let lados = [
+                    (e.bordas[0].filter(|_| c == c0), x0, y, x0, y + h),
+                    (e.bordas[1].filter(|_| c == c1), x1, y, x1, y + h),
+                    (e.bordas[2], x0, y, x1, y),
+                    (e.bordas[3], x0, y + h, x1, y + h),
+                ];
+                for (b, ax, ay, bx, by) in lados {
+                    let Some(b) = b else { continue };
+                    let esp = (b.largura * s).max(0.25);
+                    if b.dupla {
+                        let d = 0.75 * s;
+                        let (dx, dy) = if ax == bx { (d, 0.0) } else { (0.0, d) };
+                        p.linha_cor(ax - dx, ay - dy, bx - dx, by - dy, esp, b.cor, false);
+                        p.linha_cor(ax + dx, ay + dy, bx + dx, by + dy, esp, b.cor, false);
+                    } else {
+                        p.linha_cor(ax, ay, bx, by, esp, b.cor, b.tracejada);
+                    }
+                }
+            }
+        }
+        None => {
+            if r == g.cabecalho {
+                p.linha(R_ESQ, y + h, R_ESQ + largura_total, y + h, 0.6, 0.35);
+            }
+        }
     }
     y + h
 }
@@ -481,7 +589,7 @@ mod testes {
         l1[1] = cel("Nº do Lançamento da Transação: 1111111");
         let mut l2: Vec<Celula> = (0..21).map(|i| numc(&format!("{},5", i))).collect();
         l2[10] = cel("LOSARTANA 50MG C/30 CPR NEO QUIMICA");
-        Grade { linhas: vec![vec![], vec![cel("Relatório")], cab, l1, l2, vec![], vec![]], cabecalho: 2, mescladas: vec![], aba: 0 }
+        Grade { linhas: vec![vec![], vec![cel("Relatório")], cab, l1, l2, vec![], vec![]], cabecalho: 2, mescladas: vec![], aba: 0, formato: None }
     }
 
     #[test]
@@ -521,7 +629,7 @@ mod testes {
             data: "16/12/2026".into(),
             linhas: (0..30).map(|i| LinhaAcompanhamento { colab: "ATENDENTE".into(), pac: format!("PACIENTE {i}"), valor: "R$ 9,60".into() }).collect(),
         };
-        let (bytes, pags) = pdf_para_imprimir(&ac, &grade_exemplo());
+        let (bytes, pags) = pdf_para_imprimir(&ac, &grade_exemplo(), None);
         assert!(bytes.starts_with(b"%PDF-1.4"));
         assert_eq!(pags.acompanhamento, 2, "30 linhas não cabem numa folha");
         assert_eq!(pags.relatorio, 1);

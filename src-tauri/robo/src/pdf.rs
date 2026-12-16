@@ -129,7 +129,7 @@ fn texto_pdf(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alinhamento {
     Esquerda,
     Centro,
@@ -190,6 +190,36 @@ impl Pagina {
     pub fn preencher(&mut self, x: f64, y: f64, w: f64, h: f64, cinza: f64) {
         let y = self.y(y + h);
         self.cmd(&format!("{} g {} {} {} {} re f 0 g", num(cinza), num(x), num(y), num(w), num(h)));
+    }
+
+    /// Texto alinhado e colorido (`None` = preto).
+    #[allow(clippy::too_many_arguments)]
+    pub fn texto_cor(&mut self, x: f64, w: f64, y: f64, tamanho: f64, fonte: Fonte, alinhamento: Alinhamento, texto: &str, cor: Option<[f64; 3]>) {
+        if let Some([r, g, b]) = cor {
+            self.cmd(&format!("{} {} {} rg", num(r), num(g), num(b)));
+        }
+        self.texto_alinhado(x, w, y, tamanho, fonte, alinhamento, texto);
+        if cor.is_some() {
+            self.cmd("0 g");
+        }
+    }
+
+    /// Retângulo preenchido com uma cor (RGB de 0 a 1).
+    pub fn preencher_cor(&mut self, x: f64, y: f64, w: f64, h: f64, [r, g, b]: [f64; 3]) {
+        let y = self.y(y + h);
+        self.cmd(&format!("{} {} {} rg {} {} {} {} re f 0 g", num(r), num(g), num(b), num(x), num(y), num(w), num(h)));
+    }
+
+    /// Linha colorida, cheia ou tracejada.
+    #[allow(clippy::too_many_arguments)]
+    pub fn linha_cor(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, espessura: f64, [r, g, b]: [f64; 3], tracejado: bool) {
+        let (a, c) = (self.y(y1), self.y(y2));
+        let traco = if tracejado { format!("[{} {}] 0 d ", num(espessura * 4.0 + 1.0), num(espessura * 2.0 + 1.0)) } else { String::new() };
+        self.cmd(&format!(
+            "{} {} {} RG {} w {traco}{} {} m {} {} l S{} 0 G",
+            num(r), num(g), num(b), num(espessura), num(x1), num(a), num(x2), num(c),
+            if tracejado { " [] 0 d" } else { "" }
+        ));
     }
 
     /// Tudo o que for desenhado até `fim_recorte` fica só dentro deste retângulo.

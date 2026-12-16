@@ -245,7 +245,7 @@ pub async fn fp_gerar(app: AppHandle, sessao: State<'_, Sessao>, pedido: PedidoG
     let nome_pdf = nomes.pdf.clone();
     let (xlsx, pdf_path, paginas) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         let xlsx = robo::planilha_sem_stu(original.as_deref(), &pedido.grade)?;
-        let (pdf, paginas) = robo::pdf_para_imprimir(&pedido.ac, &pedido.grade);
+        let (pdf, paginas) = robo::pdf_para_imprimir(&pedido.ac, &pedido.grade, original.as_deref());
         // cada geração numa subpasta própria: se o PDF anterior ainda estiver aberto no leitor
         // (alguns travam o arquivo), não atrapalha; as antigas são apagadas quando der
         if let Ok(itens) = std::fs::read_dir(&temp) {
