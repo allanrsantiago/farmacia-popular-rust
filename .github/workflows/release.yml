@@ -1,16 +1,19 @@
 name: Publicar release
 
-# Como lançar uma versão nova (os aplicativos instalados se atualizam sozinhos):
-#   git tag v1.1.0
-#   git push origin v1.1.0
-# A tag é a única fonte da versão. Este workflow compila no Windows, assina o instalador,
-# cria a release no GitHub e anexa o instalador + latest.json (o arquivo que os
-# aplicativos instalados consultam).
+# Toda mudança enviada para a branch main vira uma versão nova, sozinha: este workflow
+# compila no Windows, assina o instalador, cria a release no GitHub e anexa o instalador +
+# latest.json (o arquivo que os aplicativos instalados consultam para se atualizar).
+# Versão automática: 2.0.<número da execução> (sempre maior que a anterior).
+# Também dá para lançar com uma tag (git tag v2.1.0 && git push origin v2.1.0) ou à mão
+# em Actions → "Publicar release" → Run workflow.
 
 on:
   push:
+    branches: [main]
+    paths-ignore: ['**.md']
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -40,10 +43,23 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Definir a versão
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          else
+            echo "TAG=v2.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Testar o robô
+        shell: bash
+        working-directory: src-tauri
+        run: cargo test -p robo
+
       - name: Ajustar versão e endereço de atualização
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: node scripts/preparar-release.mjs
 
@@ -58,14 +74,15 @@ jobs:
       - name: Montar arquivos da release
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          NOTES: ${{ github.event.head_commit.message }}
         run: node scripts/montar-latest-json.mjs
 
       - name: Publicar release no GitHub
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Versão ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: Versão ${{ env.TAG }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

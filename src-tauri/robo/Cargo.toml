@@ -1,0 +1,13 @@
+[package]
+name = "robo"
+version = "1.0.0"
+edition = "2021"
+description = "Robô do Gerador FP: planilha sem S, T e U pronta para imprimir e o PDF com tudo"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+umya-spreadsheet = "3.1"
+cfb = "0.10"   # lê o .xls (Excel 97-2003) que o Big exporta
+
+[dev-dependencies]
+serde_json = "1"
