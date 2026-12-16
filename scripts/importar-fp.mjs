@@ -52,7 +52,9 @@ antesDe('      <section class="gen">', extras('robo.html'), 'seção gen');
 antesDe('<div class="toast" id="toast" role="status"></div>', extras('senha.html'), 'toast');
 
 // ---------- rodapé ----------
-trocar(/<p class="foot">[^<]*<\/p>/.exec(html)[0], '<p class="foot">App do Windows · robô da pasta FP · baseado no FP da Central de apps</p>', 'rodapé');
+trocar(/<p class="foot">[^<]*<\/p>/.exec(html)[0],
+  '<p class="foot"><span id="appVersao">App do Windows</span> · <button class="txt foot-btn" id="btnAtualizar" type="button">Verificar atualizações</button></p>',
+  'rodapé');
 
 // ---------- rede pela parte nativa (antes do código principal) ----------
 trocar(

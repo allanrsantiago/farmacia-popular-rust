@@ -60,33 +60,25 @@ Cuidados embutidos:
 - Só instala atualizações assinadas com a **sua** chave (ninguém consegue empurrar um instalador falso).
 - Instalação por usuário (`currentUser`): não pede senha de administrador, nem na instalação nem nas atualizações.
 
-### Configuração inicial (uma vez só)
+Além disso, o rodapé do app mostra a versão instalada e o botão **Verificar atualizações**: achou versão nova, instala na hora e reabre; senão avisa que já está na mais nova.
 
-> O repositório precisa ser **público**: o app baixa a atualização do endereço público das Releases.
+### Como sai uma versão nova
 
-1. **Crie o repositório** no GitHub e envie esta pasta (branch `main`).
-2. **Gere a chave de assinatura** (precisa de Node.js só nesta etapa). No PowerShell, na pasta do projeto:
-   ```powershell
-   node scripts/gerar-chave.mjs
-   ```
-   Isso grava a chave **pública** em `src-tauri/tauri.conf.json` e copia a chave **privada** para a área de transferência.
-3. **Cadastre a chave privada no GitHub**: repositório → *Settings → Secrets and variables → Actions → New repository secret*
-   - Name: `TAURI_SIGNING_PRIVATE_KEY`
-   - Secret: cole (Ctrl+V)
-4. Faça **commit e push** do `tauri.conf.json` (agora com a chave pública).
-5. **Guarde uma cópia** do arquivo `~/.tauri/farmacia-popular.key` em lugar seguro. Se perdê-lo, os apps já instalados não aceitarão atualizações assinadas por uma chave nova.
-6. **Publique a primeira release** (veja abaixo) e **instale o `.exe` dela** nos computadores. Esta é a última instalação manual: dali em diante tudo se atualiza sozinho. (Versões instaladas antes disso não têm o atualizador.)
+**Toda mudança enviada para a branch `main` vira uma versão nova**, sozinha: o workflow **Publicar release**
+(`.github/workflows/release.yml`) testa o robô, compila no Windows, assina, cria a release `v2.0.<número>` e anexa o
+instalador e o `latest.json`. Alguns minutos depois os computadores começam a se atualizar.
+Também dá para lançar com tag (`git tag v2.1.0 && git push origin v2.1.0`) ou à mão em *Actions → Publicar release → Run workflow*.
 
-### Lançar uma versão nova
+Requisitos (já feitos): repositório **público** (o app baixa das Releases sem senha) e a chave pública em
+`src-tauri/tauri.conf.json`.
 
-```powershell
-git tag v1.1.0
-git push origin v1.1.0
-```
+**Segredo no GitHub (uma vez só):** *Settings → Secrets and variables → Actions → New repository secret*,
+nome `TAURI_SIGNING_PRIVATE_KEY`, valor = conteúdo do arquivo `farmacia-popular.key` (chave privada, sem senha).
+Guarde esse arquivo em lugar seguro e **nunca** o coloque no repositório: sem ele, os apps instalados não aceitam
+atualizações assinadas por outra chave. Se um dia precisar de uma chave nova, `node scripts/gerar-chave.mjs`
+(e aí todos os computadores precisam instalar o .exe novo à mão uma vez).
 
-Só isso. O workflow **Publicar release** (`.github/workflows/release.yml`) compila no Windows, assina, cria a release e anexa o instalador e o `latest.json`. Quando a release aparecer no GitHub (alguns minutos), os computadores começam a se atualizar. A **tag é a única fonte da versão** (`v1.1.0` → `1.1.0`); não precisa editar número de versão em nenhum arquivo. A versão da tag precisa ser **maior** que a anterior.
-
-Acompanhe em *Actions → Publicar release*. Se der erro de assinatura, confira o segredo do passo 3.
+A primeira instalação com o atualizador é manual (o .exe da primeira release); dali em diante, tudo sozinho.
 
 ## Desempenho
 

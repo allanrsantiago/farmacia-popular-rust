@@ -161,5 +161,20 @@
       });
   });
 
+  // ---------- versão e "Verificar atualizações" ----------
+  var btnAt = $('btnAtualizar');
+  T.invoke('app_version').then(function (v) { $('appVersao').textContent = 'Versão ' + v; }, function () {});
+  btnAt.addEventListener('click', function () {
+    var at = window.FPAtualizador;
+    if (!at) { A.toast('Atualizador indisponível'); return; }
+    btnAt.disabled = true; btnAt.textContent = 'Verificando…';
+    at.verificar().then(function (r) {
+      if (r.estado === 'atualizado') A.toast('Você já está na versão mais nova');
+      else if (r.estado === 'verificando') A.toast('Já estou verificando, aguarde');
+      else if (r.estado === 'erro') A.toast('Não consegui verificar agora. Confira a internet.');
+      // 'nova': a tela de atualização já aparece e o app reabre sozinho
+    }).then(function () { btnAt.disabled = false; btnAt.textContent = 'Verificar atualizações'; });
+  });
+
   window.FPRobo = { relatorioLido: relatorioLido, agendar: agendar };
 })();

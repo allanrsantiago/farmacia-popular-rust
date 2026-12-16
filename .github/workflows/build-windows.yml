@@ -7,7 +7,7 @@ name: Build de teste (Windows)
 on:
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches-ignore: [main]   # a main vira versão nova em "Publicar release"
     paths-ignore: ['**.md']
 
 jobs:

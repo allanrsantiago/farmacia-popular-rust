@@ -5,9 +5,16 @@
 use crate::pdf::Alinhamento;
 use umya_spreadsheet::{BorderStyleValues, HorizontalAlignmentValues, PatternValues, VerticalAlignmentValues};
 
-/// O PDF usa Arial 10 onde o Excel usa Calibri 11 (a Arial é mais larga): todos os
-/// tamanhos do Excel são multiplicados por isto, mantendo as proporções.
+/// O PDF usa Arial 10 onde o Excel usa Calibri 11 (a Arial é mais larga): os tamanhos
+/// das fontes estreitas como a Calibri são multiplicados por isto, mantendo as proporções.
 pub const K: f64 = 10.0 / 11.0;
+
+/// Fator do tamanho da letra para o PDF (que desenha tudo em Arial): fontes estreitas
+/// (Calibri, Cambria) ficam um pouco menores; Arial, Tahoma, Verdana… ficam como estão.
+pub fn fator_fonte(nome: &str) -> f64 {
+    let n = nome.to_ascii_lowercase();
+    if n.contains("calibri") || n.contains("cambria") || n.contains("aptos") { K } else { 1.0 }
+}
 /// Altura padrão de uma linha do Excel (Calibri 11), em pontos.
 const ALTURA_PADRAO: f64 = 15.0;
 
@@ -41,6 +48,10 @@ pub struct Estilo {
     pub horizontal: Option<Alinhamento>,
     pub vertical: Vertical,
     pub quebrar: bool,
+    /// Nome da fonte no Excel (para recriar a planilha a partir de um .xls).
+    pub fonte_nome: Option<String>,
+    /// Formato de número do Excel ("#,##0.00", "@"…).
+    pub formato_num: Option<String>,
 }
 
 impl Default for Estilo {
@@ -55,6 +66,8 @@ impl Default for Estilo {
             horizontal: None,
             vertical: Vertical::Baixo,
             quebrar: false,
+            fonte_nome: None,
+            formato_num: None,
         }
     }
 }
@@ -63,8 +76,10 @@ impl Default for Estilo {
 #[derive(Debug, Clone, Default)]
 pub struct Formatacao {
     pub celulas: Vec<Vec<Estilo>>,
-    /// Altura de cada linha no PDF (pontos, já multiplicada por `K`).
+    /// Altura de cada linha no PDF (pontos).
     pub alturas: Vec<f64>,
+    /// Largura de cada coluna no arquivo original (pontos). `None` = calcular pelo conteúdo.
+    pub larguras: Option<Vec<f64>>,
 }
 
 impl Formatacao {
@@ -117,9 +132,9 @@ fn estilo(s: &umya_spreadsheet::Style, tema: &umya_spreadsheet::drawing::Theme) 
     if let Some(f) = s.font() {
         e.negrito = f.bold();
         e.italico = f.italic();
-        if f.size() > 0.0 {
-            e.tamanho = f.size() * K;
-        }
+        let fator = fator_fonte(f.name());
+        e.tamanho = if f.size() > 0.0 { f.size() * fator } else { 11.0 * fator };
+        e.fonte_nome = Some(f.name().to_string());
         e.cor = cor(f.color(), tema).filter(|c| *c != [0.0; 3]);
     }
     if let Some(p) = s.fill().and_then(|f| f.pattern_fill()) {
@@ -144,6 +159,10 @@ fn estilo(s: &umya_spreadsheet::Style, tema: &umya_spreadsheet::drawing::Theme) 
         };
         e.quebrar = a.wrap_text();
     }
+    let codigo = s.number_format().map(|n| n.format_code().to_string()).unwrap_or_default();
+    if !codigo.is_empty() {
+        e.formato_num = Some(codigo);
+    }
     e
 }
 
@@ -161,14 +180,31 @@ pub fn ler(original: &[u8], aba: usize, linhas: usize, colunas: usize) -> Option
     for r in 0..linhas {
         let linha: Vec<Estilo> = (0..colunas).map(|c| estilo(ws.style((c as u32 + 1, r as u32 + 1)), tema)).collect();
         // altura: a escolhida no Excel ou, se automática, a da maior letra da linha
-        let maior = linha.iter().map(|e| e.tamanho / K).fold(11.0_f64, f64::max);
+        let maior = linha.iter().map(|e| e.tamanho).fold(0.0_f64, f64::max);
         let auto = padrao.max(maior * 1.36);
         let altura = match ws.row_dimension(r as u32 + 1) {
             Some(row) if row.custom_height() && row.height() > 0.0 => row.height(),
             _ => auto,
         };
-        f.alturas.push(altura * K);
+        f.alturas.push(altura);
         f.celulas.push(linha);
+    }
+    // larguras das colunas como estão no arquivo (Excel: caracteres de 7 pixels → pontos)
+    let padrao_col = {
+        let w = ws.sheet_format_properties().default_column_width();
+        if w > 0.0 { w } else { 8.43 }
+    };
+    let mut larg = vec![padrao_col; colunas];
+    let mut alguma = false;
+    for col in ws.column_dimensions() {
+        let c = col.col_num() as usize;
+        if c >= 1 && c <= colunas {
+            larg[c - 1] = if col.hidden() { 0.0 } else { col.width() };
+            alguma = true;
+        }
+    }
+    if alguma {
+        f.larguras = Some(larg.iter().map(|w| (w * 7.0 + 0.5).floor() * 0.75).collect());
     }
     Some(f)
 }

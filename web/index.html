@@ -345,6 +345,8 @@
   @media (prefers-color-scheme: dark) { .senha-campo { background: #2c2c2e; } }
   .sheet .linha-btns { display: flex; gap: 10px; margin-top: 12px; }
   .sheet .linha-btns .btn { flex: 1; }
+  .foot-btn { font-size: inherit; padding: 0; background: none; border: 0; color: var(--tint); cursor: pointer; }
+  .foot-btn:disabled { color: var(--label2); cursor: default; }
   .hidden { display: none !important; }
 
   /* ---------- entrada: conteúdo sobe depois da abertura ---------- */
@@ -563,7 +565,7 @@
       </section>
     </div>
   </div>
-  <p class="foot">App do Windows · robô da pasta FP · baseado no FP da Central de apps</p>
+  <p class="foot"><span id="appVersao">App do Windows</span> · <button class="txt foot-btn" id="btnAtualizar" type="button">Verificar atualizações</button></p>
 </main>
 <div class="ov" id="ovSenha" aria-hidden="true">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="seTit">
@@ -1089,11 +1091,11 @@
         var hora = /[hs]/i.test(String(fmt).replace(/\[[^\]]*\]|"[^"]*"/g, ''));
         return { t: XLSX.SSF.format(hora ? 'dd/mm/yyyy hh:mm:ss' : 'dd/mm/yyyy', c.v) };
       }
-      if (fmt === 'General' || fmt === '@') return { t: geral(c.v), n: true };
+      if (fmt === 'General' || fmt === '@') return { t: geral(c.v), n: true, v: c.v };
       var w;
       try { w = XLSX.SSF.format(fmt, c.v); } catch (e) { w = geral(c.v); }
       // formatos do Excel em inglês (1,234.50) → como no Brasil (1.234,50)
-      return { t: String(w).replace(/[.,]/g, function (m) { return m === '.' ? ',' : '.'; }).trim(), n: true };
+      return { t: String(w).replace(/[.,]/g, function (m) { return m === '.' ? ',' : '.'; }).trim(), n: true, v: c.v };
     }
     if (c.t === 'd') {
       var d = c.v instanceof Date ? c.v : new Date(c.v), p = function (x) { return String(x).padStart(2, '0'); };
@@ -2019,6 +2021,21 @@
           if (gerado) { estado('pronto'); A.showMsg($('msgRobo'), 'err', String(e)); } else estado('erro', String(e));
         }).then(function () { b.textContent = 'Finalizar sessão'; });
       });
+  });
+
+  // ---------- versão e "Verificar atualizações" ----------
+  var btnAt = $('btnAtualizar');
+  T.invoke('app_version').then(function (v) { $('appVersao').textContent = 'Versão ' + v; }, function () {});
+  btnAt.addEventListener('click', function () {
+    var at = window.FPAtualizador;
+    if (!at) { A.toast('Atualizador indisponível'); return; }
+    btnAt.disabled = true; btnAt.textContent = 'Verificando…';
+    at.verificar().then(function (r) {
+      if (r.estado === 'atualizado') A.toast('Você já está na versão mais nova');
+      else if (r.estado === 'verificando') A.toast('Já estou verificando, aguarde');
+      else if (r.estado === 'erro') A.toast('Não consegui verificar agora. Confira a internet.');
+      // 'nova': a tela de atualização já aparece e o app reabre sozinho
+    }).then(function () { btnAt.disabled = false; btnAt.textContent = 'Verificar atualizações'; });
   });
 
   window.FPRobo = { relatorioLido: relatorioLido, agendar: agendar };

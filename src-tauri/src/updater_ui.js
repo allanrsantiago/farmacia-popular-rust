@@ -236,19 +236,28 @@
     hideTimer = setTimeout(hideOverlay, 5200);
   }
 
-  function check() {
-    if (running) return Promise.resolve();
+  // manual = a pessoa clicou em "Verificar atualizações": instala na hora (sem esperar
+  // a pessoa parar de usar) e devolve o resultado para a tela avisar.
+  function check(manual) {
+    if (running) return Promise.resolve({ estado: 'verificando' });
     running = true;
     return invoke('check_update')
       .then(function (info) {
         lastCheck = Date.now();
-        if (!info) return;
+        if (!info) return { estado: 'atualizado' };
         log('versão nova encontrada:', info.version, '(atual ' + info.currentVersion + ')');
-        return whenSafe().then(function () { return apply(info).catch(fail); });
+        var instalar = manual ? apply(info) : whenSafe().then(function () { return apply(info); });
+        return instalar.then(function () { return { estado: 'nova', versao: info.version }; },
+          function (e) { fail(e); return { estado: 'erro', erro: String(e) }; });
       })
-      .catch(function (e) { lastCheck = Date.now(); log('sem atualização agora:', e); })
-      .then(function () { running = false; });
+      .catch(function (e) { lastCheck = Date.now(); log('sem atualização agora:', e); return { estado: 'erro', erro: String(e) }; })
+      .then(function (r) { running = false; return r; });
   }
+
+  window.FPAtualizador = {
+    verificar: function () { return check(true); },
+    versao: function () { return invoke('app_version'); }
+  };
 
   /* ---------------------------------------------------------------- inicialização */
 
@@ -265,10 +274,10 @@
   function ready() {
     invoke('app_ready').catch(function () {});   // mostra a janela (ela nasce oculta)
     afterUpdateNotice();
-    check();
-    setInterval(check, CHECK_EVERY);
+    check(false);
+    setInterval(function () { check(false); }, CHECK_EVERY);
     window.addEventListener('focus', function () {
-      if (Date.now() - lastCheck > FOCUS_RECHECK) check();
+      if (Date.now() - lastCheck > FOCUS_RECHECK) check(false);
     });
   }
 

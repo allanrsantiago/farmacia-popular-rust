@@ -12,11 +12,11 @@
         var hora = /[hs]/i.test(String(fmt).replace(/\[[^\]]*\]|"[^"]*"/g, ''));
         return { t: XLSX.SSF.format(hora ? 'dd/mm/yyyy hh:mm:ss' : 'dd/mm/yyyy', c.v) };
       }
-      if (fmt === 'General' || fmt === '@') return { t: geral(c.v), n: true };
+      if (fmt === 'General' || fmt === '@') return { t: geral(c.v), n: true, v: c.v };
       var w;
       try { w = XLSX.SSF.format(fmt, c.v); } catch (e) { w = geral(c.v); }
       // formatos do Excel em inglês (1,234.50) → como no Brasil (1.234,50)
-      return { t: String(w).replace(/[.,]/g, function (m) { return m === '.' ? ',' : '.'; }).trim(), n: true };
+      return { t: String(w).replace(/[.,]/g, function (m) { return m === '.' ? ',' : '.'; }).trim(), n: true, v: c.v };
     }
     if (c.t === 'd') {
       var d = c.v instanceof Date ? c.v : new Date(c.v), p = function (x) { return String(x).padStart(2, '0'); };

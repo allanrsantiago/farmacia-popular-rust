@@ -14,6 +14,7 @@
 pub mod formatacao;
 mod metricas;
 pub mod pdf;
+pub mod xls;
 
 use formatacao::{Formatacao, Vertical};
 
@@ -37,6 +38,9 @@ pub struct Celula {
     pub t: String,
     #[serde(default)]
     pub n: bool,
+    /// Valor do número (para a planilha recriada a partir de um .xls continuar com números).
+    #[serde(default)]
+    pub v: Option<f64>,
 }
 
 /// Células mescladas numa linha (de `c0` até `c1`).
@@ -122,6 +126,7 @@ impl Grade {
         let formato = self.formato.as_ref().map(|f| Formatacao {
             celulas: f.celulas.iter().map(|l| l.iter().enumerate().filter(|(c, _)| nova_coluna(*c).is_some()).map(|(_, e)| e.clone()).collect()).collect(),
             alturas: f.alturas.clone(),
+            larguras: f.larguras.as_ref().map(|l| l.iter().enumerate().filter(|(c, _)| nova_coluna(*c).is_some()).map(|(_, w)| *w).collect()),
         });
         Grade { linhas, cabecalho: self.cabecalho, mescladas, aba: self.aba, formato }
     }
@@ -129,7 +134,10 @@ impl Grade {
     /// A mesma grade com a formatação do .xlsx original (se der para ler).
     pub fn com_formatacao(&self, original: Option<&[u8]>) -> Grade {
         let mut g = self.clone();
-        g.formato = original.and_then(|o| formatacao::ler(o, self.aba, self.linhas.len(), self.colunas()));
+        // .xlsx (Excel novo) ou .xls (Excel 97-2003, como o Big exporta)
+        g.formato = original.and_then(|o| {
+            formatacao::ler(o, self.aba, self.linhas.len(), self.colunas()).or_else(|| xls::ler(o, self.aba, self.linhas.len(), self.colunas()))
+        });
         g
     }
 
@@ -201,6 +209,10 @@ fn altura_linha(g: &Grade, r: usize) -> f64 {
 /// como o "auto ajuste" do Excel. Texto que passa por cima das vizinhas vazias não alarga a coluna.
 pub fn larguras(g: &Grade) -> Vec<f64> {
     let ncols = g.colunas();
+    // com o arquivo original: as larguras dele, como o Excel imprime
+    if let Some(orig) = g.formato.as_ref().and_then(|f| f.larguras.as_ref()) {
+        return (0..ncols).map(|c| orig.get(c).copied().unwrap_or(48.75)).collect();
+    }
     let mut w = vec![COLUNA_MINIMA; ncols];
     let mut largos: Vec<(usize, usize, f64)> = Vec::new();
     for (r, linha) in g.linhas.iter().enumerate() {
@@ -300,16 +312,11 @@ pub fn planilha_sem_stu(original: Option<&[u8]>, grade: &Grade) -> Result<Vec<u8
             (l, grade.aba)
         }
         _ => {
+            // .xls (ou .csv): planilha nova com os valores lidos e, se houver, a formatação original
             let mut l = umya_spreadsheet::new_file();
             let ws = l.sheet_mut(0).unwrap();
             let _ = ws.set_name("Relatório");
-            for (r, linha) in limpa.linhas.iter().enumerate() {
-                for (c, cel) in linha.iter().enumerate() {
-                    if !cel.t.trim().is_empty() {
-                        ws.cell_mut((c as u32 + 1, r as u32 + 1)).set_value(cel.t.trim());
-                    }
-                }
-            }
+            recriar_planilha(ws, &limpa);
             (l, 0)
         }
     };
@@ -318,6 +325,105 @@ pub fn planilha_sem_stu(original: Option<&[u8]>, grade: &Grade) -> Result<Vec<u8
     let mut saida = std::io::Cursor::new(Vec::new());
     umya_spreadsheet::writer::xlsx::write_writer(&livro, &mut saida).map_err(|e| format!("não consegui montar a planilha: {e}"))?;
     Ok(saida.into_inner())
+}
+
+fn argb([r, g, b]: [f64; 3]) -> String {
+    let v = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("FF{:02X}{:02X}{:02X}", v(r), v(g), v(b))
+}
+
+/// Escreve valores e formatação da grade numa aba nova (relatório que veio em .xls).
+fn recriar_planilha(ws: &mut umya_spreadsheet::Worksheet, g: &Grade) {
+    use umya_spreadsheet::{Border, HorizontalAlignmentValues as H, VerticalAlignmentValues as V};
+    let f = g.formato.as_ref();
+    let ncols = g.colunas();
+    for r in 0..g.linhas.len() {
+        for c in 0..ncols {
+            let cel = g.linhas[r].get(c);
+            let est = f.and_then(|f| f.estilo(r, c));
+            let t = cel.map(|x| x.t.trim()).unwrap_or("");
+            if t.is_empty() && est.is_none() {
+                continue;
+            }
+            let celula = ws.cell_mut((c as u32 + 1, r as u32 + 1));
+            match cel {
+                Some(x) if x.n && x.v.is_some() => {
+                    celula.set_value_number(x.v.unwrap());
+                }
+                _ if !t.is_empty() => {
+                    celula.set_value_string(t);
+                }
+                _ => {}
+            }
+            let Some(e) = est else { continue };
+            let st = celula.style_mut();
+            {
+                let fonte = st.font_mut();
+                fonte.set_name(e.fonte_nome.clone().unwrap_or_else(|| "Arial".into()));
+                fonte.set_size(e.tamanho / formatacao::fator_fonte(e.fonte_nome.as_deref().unwrap_or("Arial")));
+                fonte.set_bold(e.negrito);
+                fonte.set_italic(e.italico);
+                if let Some(cor) = e.cor {
+                    fonte.color_mut().set_argb_str(argb(cor));
+                }
+            }
+            if let Some(fundo) = e.fundo {
+                st.set_background_color_solid(argb(fundo));
+            }
+            let bordas = st.borders_mut();
+            for (k, b) in e.bordas.iter().enumerate() {
+                let Some(b) = b else { continue };
+                let estilo = if b.dupla {
+                    Border::BORDER_DOUBLE
+                } else if b.tracejada {
+                    if b.largura >= 1.0 { Border::BORDER_MEDIUMDASHED } else { Border::BORDER_DASHED }
+                } else if b.largura >= 1.5 {
+                    Border::BORDER_THICK
+                } else if b.largura >= 1.0 {
+                    Border::BORDER_MEDIUM
+                } else if b.largura < 0.5 {
+                    Border::BORDER_HAIR
+                } else {
+                    Border::BORDER_THIN
+                };
+                let lado = match k {
+                    0 => bordas.left_mut(),
+                    1 => bordas.right_mut(),
+                    2 => bordas.top_mut(),
+                    _ => bordas.bottom_mut(),
+                };
+                lado.set_border_style(estilo);
+                let mut cor = umya_spreadsheet::Color::default();
+                cor.set_argb_str(argb(b.cor));
+                lado.set_color(cor);
+            }
+            let al = st.alignment_mut();
+            if let Some(h) = e.horizontal {
+                al.set_horizontal(match h {
+                    Alinhamento::Esquerda => H::Left,
+                    Alinhamento::Centro => H::Center,
+                    Alinhamento::Direita => H::Right,
+                });
+            }
+            al.set_vertical(match e.vertical {
+                Vertical::Cima => V::Top,
+                Vertical::Meio => V::Center,
+                Vertical::Baixo => V::Bottom,
+            });
+            al.set_wrap_text(e.quebrar);
+            if let Some(fmt) = e.formato_num.as_deref().filter(|f| *f != "General") {
+                st.number_format_mut().set_format_code(fmt);
+            }
+        }
+    }
+    if let Some(f) = f {
+        for (r, h) in f.alturas.iter().enumerate().take(g.linhas.len()) {
+            ws.row_dimension_mut(r as u32 + 1).set_height(*h).set_custom_height(true);
+        }
+    }
+    for m in &g.mescladas {
+        ws.add_merge_cells(format!("{}{}:{}{}", letra(m.c0), m.r + 1, letra(m.c1), m.r + 1));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -575,10 +681,10 @@ mod testes {
     use super::*;
 
     fn cel(t: &str) -> Celula {
-        Celula { t: t.into(), n: false }
+        Celula { t: t.into(), n: false, v: None }
     }
     fn numc(t: &str) -> Celula {
-        Celula { t: t.into(), n: true }
+        Celula { t: t.into(), n: true, v: None }
     }
 
     fn grade_exemplo() -> Grade {
