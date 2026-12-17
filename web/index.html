@@ -527,8 +527,8 @@
         </div>
         <div class="msg" id="msgImp"></div>
         <button class="primary" id="impAbrir" type="button" disabled>Abrir PDF para imprimir</button>
-        <button class="secundaria" id="impFinalizar" type="button" disabled>Finalizar sessão</button>
-        <p class="gf" id="impDica">Ao finalizar, você escolhe onde salvar o PDF, o Word e o Excel (no celular, abre a opção de salvar ou compartilhar).</p>
+        <button class="secundaria" id="impFinalizar" type="button" disabled>Salvar arquivos</button>
+        <p class="gf" id="impDica">Você escolhe onde salvar o PDF, o Word e o Excel (no celular, abre a opção de salvar ou compartilhar). Depois a tela fica livre para o próximo relatório.</p>
       </section>
 
       <section class="robo hidden" id="robo">
@@ -542,8 +542,8 @@
         </div>
         <div class="msg" id="msgRobo"></div>
         <button class="primary" id="roboImprimir" type="button" disabled>Abrir PDF para imprimir</button>
-        <button class="secundaria" id="roboFinalizar" type="button" disabled>Finalizar sessão</button>
-        <p class="gf">Ao finalizar, você escolhe onde salvar o PDF, o Word e o Excel. Depois, se o relatório escolhido estiver na pasta FP, ele vai para a Lixeira.</p>
+        <button class="secundaria" id="roboFinalizar" type="button" disabled>Salvar arquivos</button>
+        <p class="gf">Você escolhe onde salvar o PDF, o Word e o Excel. Depois, se o relatório escolhido estiver na pasta FP, ele vai para a Lixeira.</p>
       </section>
 
       <section class="gen">
@@ -1885,7 +1885,7 @@
      - o relatório sem as colunas S, T e U (Excel), com a formatação original, folha deitada e
        todas as colunas na largura de uma folha;
      - um PDF com tudo para imprimir (acompanhamento + relatório).
-   "Abrir PDF para imprimir" abre o PDF numa aba nova. "Finalizar sessão" salva os três
+   "Abrir PDF para imprimir" abre o PDF numa aba nova. "Salvar arquivos" salva os três
    arquivos (pasta escolhida no computador; no celular, salvar/compartilhar) e limpa a tela.
    No app do Windows quem faz isso é a parte nativa: este script não faz nada lá. */
 (function () {
@@ -2055,7 +2055,7 @@
       estado('espera');
       var box = $('msg');
       box.className = 'msg ok'; box.textContent = '';
-      var t = document.createElement('b'); t.textContent = 'Sessão finalizada. '; box.appendChild(t);
+      var t = document.createElement('b'); t.textContent = 'Pronto. '; box.appendChild(t);
       box.appendChild(document.createTextNode('Arquivos salvos:'));
       var ul = document.createElement('ul');
       salvos.forEach(function (c) { var li = document.createElement('li'); li.textContent = c; ul.appendChild(li); });
@@ -2066,7 +2066,7 @@
       if (e && e.name === 'AbortError') return;
       A.showMsg($('msgImp'), 'err', 'Não consegui salvar: ' + (e && e.message || e));
     }).then(function () {
-      b.textContent = 'Finalizar sessão';
+      b.textContent = 'Salvar arquivos';
       if (gerado) b.disabled = false;
     });
   });
@@ -2081,7 +2081,7 @@
    2. Gera, sem clique: o Word do acompanhamento, o Excel sem as colunas S, T e U (folha
       deitada, todas as colunas numa folha de largura) e um PDF com tudo para imprimir.
       Mudou a filial, a data ou as colunas? Gera de novo.
-   3. "Finalizar sessão": pergunta onde salvar o PDF, o Word e o Excel e manda o relatório
+   3. "Salvar arquivos": pergunta onde salvar o PDF, o Word e o Excel e manda o relatório
       baixado da pasta FP para a Lixeira. */
 (function () {
   'use strict';
@@ -2207,7 +2207,7 @@
           estado('espera');
           var box = $('msg'); // o cartão "Impressão" some junto com o relatório: o aviso fica no topo
           box.className = 'msg ok'; box.textContent = '';
-          var t = document.createElement('b'); t.textContent = 'Sessão finalizada. '; box.appendChild(t);
+          var t = document.createElement('b'); t.textContent = 'Arquivos salvos. '; box.appendChild(t);
           box.appendChild(document.createTextNode(
             r.apagado ? 'O relatório "' + r.apagado + '" foi para a Lixeira.'
               : 'O relatório não estava na pasta FP, então não apaguei nada.'));
@@ -2219,7 +2219,7 @@
         }).catch(function (e) {
           // nada foi apagado: a sessão continua e dá para tentar de novo
           if (gerado) { estado('pronto'); A.showMsg($('msgRobo'), 'err', String(e)); } else estado('erro', String(e));
-        }).then(function () { b.textContent = 'Finalizar sessão'; });
+        }).then(function () { b.textContent = 'Salvar arquivos'; });
       });
   });
 

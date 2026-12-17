@@ -4,7 +4,7 @@
    2. Gera, sem clique: o Word do acompanhamento, o Excel sem as colunas S, T e U (folha
       deitada, todas as colunas numa folha de largura) e um PDF com tudo para imprimir.
       Mudou a filial, a data ou as colunas? Gera de novo.
-   3. "Finalizar sessão": pergunta onde salvar o PDF, o Word e o Excel e manda o relatório
+   3. "Salvar arquivos": pergunta onde salvar o PDF, o Word e o Excel e manda o relatório
       baixado da pasta FP para a Lixeira. */
 (function () {
   'use strict';
@@ -130,7 +130,7 @@
           estado('espera');
           var box = $('msg'); // o cartão "Impressão" some junto com o relatório: o aviso fica no topo
           box.className = 'msg ok'; box.textContent = '';
-          var t = document.createElement('b'); t.textContent = 'Sessão finalizada. '; box.appendChild(t);
+          var t = document.createElement('b'); t.textContent = 'Arquivos salvos. '; box.appendChild(t);
           box.appendChild(document.createTextNode(
             r.apagado ? 'O relatório "' + r.apagado + '" foi para a Lixeira.'
               : 'O relatório não estava na pasta FP, então não apaguei nada.'));
@@ -142,7 +142,7 @@
         }).catch(function (e) {
           // nada foi apagado: a sessão continua e dá para tentar de novo
           if (gerado) { estado('pronto'); A.showMsg($('msgRobo'), 'err', String(e)); } else estado('erro', String(e));
-        }).then(function () { b.textContent = 'Finalizar sessão'; });
+        }).then(function () { b.textContent = 'Salvar arquivos'; });
       });
   });
 

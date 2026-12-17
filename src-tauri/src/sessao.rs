@@ -3,7 +3,7 @@
 //! * Lê o relatório escolhido na janela do Windows (que abre na pasta **Documentos\FP**).
 //! * Guarda a "sessão": o relatório original, o .docx do acompanhamento, o .xlsx sem as
 //!   colunas S, T e U (pronto para imprimir) e o PDF com tudo para imprimir.
-//! * **Finalizar sessão**: salva os três arquivos na pasta escolhida e, se o relatório
+//! * **Salvar arquivos**: salva os três arquivos na pasta escolhida e, se o relatório
 //!   estiver na pasta FP, manda ele para a Lixeira.
 //! * Rede da Central de apps (apps.allansantiago.com): tabela de códigos de barras da
 //!   Anvisa (com cópia no computador para funcionar sem internet) e os códigos escolhidos,
@@ -300,7 +300,7 @@ pub async fn fp_finalizar(app: AppHandle, sessao: State<'_, Sessao>, destino: St
         Ok(Finalizado { salvos, apagado, aviso })
     })
     .await
-    .map_err(|e| format!("Falha interna ao finalizar: {e}"))??;
+    .map_err(|e| format!("Falha interna ao salvar os arquivos: {e}"))??;
 
     *sessao.dados() = Dados::default();
     Ok(resultado)

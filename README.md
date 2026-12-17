@@ -19,7 +19,7 @@ A lógica do relatório e o visual foram preservados; o Tauri abre a aplicação
 
    Mudou a filial, a data ou as colunas? Ele prepara de novo.
 3. **Abrir PDF para imprimir** abre o PDF no leitor do Windows (Ctrl+P).
-4. **Finalizar sessão** pergunta onde salvar o PDF, o Word e o Excel e, depois de salvos, se o relatório escolhido
+4. **Salvar arquivos** pergunta onde salvar o PDF, o Word e o Excel e, depois de salvos, se o relatório escolhido
    estiver na pasta FP, manda ele para a **Lixeira** (dá para recuperar). Fora da pasta FP, nada é apagado.
 
 Para salvar um código de barras escolhido para todas as filiais, o app entra na filial como a Parcial e o Scripts:

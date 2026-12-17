@@ -2,7 +2,7 @@
 // Traz a versão mais nova do Farmácia Popular da Central de apps (repositório "apps",
 // arquivo public/fp/index.html) para o app do Windows, com o que só o app tem:
 //   - robô (escolher o relatório pela janela do Windows, gerar o PDF para imprimir,
-//     "Finalizar sessão");
+//     "Salvar arquivos");
 //   - rede pela parte nativa (tabela da Anvisa com cópia no computador, códigos escolhidos
 //     e o acesso da filial), já que o app não está no endereço da Central;
 //   - "Salvar planilha (.docx)" com a caixa de diálogo do Windows.
